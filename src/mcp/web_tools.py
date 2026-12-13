@@ -79,6 +79,21 @@ def register_web_tools(registry: McpRegistry) -> None:
             return "Arama sonucu bulunamadı."
         return json.dumps(results, ensure_ascii=False)
 
+    async def fetch_page_text(url: str, max_chars: int = 3000) -> str:
+        if not url.startswith(("http://", "https://")):
+            return "Hata: Yalnızca http:// veya https:// adresleri okunabilir."
+        headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+        async with aiohttp.ClientSession(headers=headers) as session:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                if resp.status != 200:
+                    return f"Sayfa okunamadı (HTTP {resp.status})."
+                raw = await resp.text(errors="replace")
+
+        cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
+        cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+        cleaned = html.unescape(re.sub(r"\s+", " ", cleaned)).strip()
+        return cleaned[:max(500, min(max_chars, 5000))]
+
     registry.register(
         "search_web_links",
         "Web (DuckDuckGo) veya YouTube araması yapıp numaralı başlık ve URL listesi döndürür; seçilen URL window_app(open_url) ile açılabilir.",
@@ -92,4 +107,17 @@ def register_web_tools(registry: McpRegistry) -> None:
             "required": ["query"],
         },
         search_web_links,
+    )
+    registry.register(
+        "fetch_page_text",
+        "Verilen web sayfasının (rehber, makale, doküman) metin içeriğini okuyup özetlenmek üzere döndürür.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "max_chars": {"type": "integer"},
+            },
+            "required": ["url"],
+        },
+        fetch_page_text,
     )
