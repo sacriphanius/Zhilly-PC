@@ -65,6 +65,7 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
 - `rm -rf`, `mkfs`, `dd if=`, `shutdown`, `reboot`, `poweroff`, `sudo` gibi riskli komutlar `confirmed=true` (açık sesli onay) olmadan çalıştırılmaz.
 - `url_safety`: Açmadan önce linklerin yönlendirme zincirini, Punycode/IP ve HTTP risklerini analiz eder.
 - `file_safety`: Dosyaların `SHA-256` özetini, çalıştırılabilir izinlerini, çift uzantı/`.desktop` risklerini ve isteğe bağlı ClamAV taramasını yapar.
+- `network_quarantine`: Acil durumlarda onayla tüm ağ bağlantılarını anında keser (`nmcli networking off`), geri açar veya durumunu kontrol eder.
 - **USB Gözlemcisi (`src/security/usb_guard.py`):** Arka planda `lsusb` değişimini izleyip yeni bir USB cihazı takıldığında anında masaüstü bildirimi ve sesli uyarı verir.
 
 ---

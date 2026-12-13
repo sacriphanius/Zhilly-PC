@@ -123,6 +123,38 @@ def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None
 
         return json.dumps(result, ensure_ascii=False)
 
+    async def network_quarantine(action: str, confirmed: bool = False) -> str:
+        if not shutil.which("nmcli"):
+            return "Hata: 'nmcli' (NetworkManager) kurulu değil."
+        if action == "status":
+            proc = await asyncio.create_subprocess_exec(
+                "nmcli", "networking",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await proc.communicate()
+            return f"Ağ durumu: {out.decode('utf-8', errors='replace').strip()}"
+        if action == "isolate":
+            if not confirmed:
+                return "Onay gerekli: Acil ağ izolasyonu tüm ağ bağlantılarını (bu sesli oturum dahil) kesecektir. Onaylıyorsanız confirmed=true ile tekrar çağırın."
+            await (await asyncio.create_subprocess_exec(
+                "notify-send", "-u", "critical", "Zhilly Ağ Karantinası", "Acil ağ izolasyonu etkinleştirildi!",
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            )).wait()
+            proc = await asyncio.create_subprocess_exec(
+                "nmcli", "networking", "off",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await proc.communicate()
+            return f"Ağ izolasyonu etkinleştirildi (nmcli networking off). {out.decode('utf-8', errors='replace').strip()}"
+        if action == "restore":
+            proc = await asyncio.create_subprocess_exec(
+                "nmcli", "networking", "on",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            )
+            out, _ = await proc.communicate()
+            return f"Ağ bağlantısı geri açıldı (nmcli networking on). {out.decode('utf-8', errors='replace').strip()}"
+        return f"Desteklenmeyen network_quarantine eylemi: {action}"
+
     registry.register(
         "url_safety",
         "Şüpheli/kısaltılmış bir linki açmadan önce yönlendirme zincirini, Punycode/IP risklerini ve gerçek hedef URL'yi kontrol eder.",
@@ -145,4 +177,17 @@ def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None
             "required": ["path"],
         },
         file_safety,
+    )
+    registry.register(
+        "network_quarantine",
+        "Acil durumlarda tüm ağ bağlantılarını 1 saniyede keser (isolate, confirmed=true gerektirir), geri açar (restore) veya durumu kontrol eder (status).",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "isolate", "restore"]},
+                "confirmed": {"type": "boolean"},
+            },
+            "required": ["action"],
+        },
+        network_quarantine,
     )
