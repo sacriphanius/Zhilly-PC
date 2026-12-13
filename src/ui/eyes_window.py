@@ -142,6 +142,12 @@ def main() -> None:
 
     menu = tk.Menu(root, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
     menu.add_command(label="Dinle / Uyut", command=lambda: print("CLICK", flush=True))
+
+    def hide_eyes() -> None:
+        print("HIDE", flush=True)
+        root.destroy()
+
+    menu.add_command(label="Gözleri Gizle", command=hide_eyes)
     menu.add_separator()
     menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
 
