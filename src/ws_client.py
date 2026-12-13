@@ -10,7 +10,7 @@ import websockets
 
 from audio.opus_codec import OpusCodec
 from audio.pipewire_io import PipeWireAudio
-from audio.wake_word import compute_rms
+from audio.wake_word import WakeWordDetector, compute_rms
 from identity import DeviceIdentity
 from mcp.desktop_tools import register_desktop_tools
 from mcp.job_manager import JobManager
@@ -57,7 +57,9 @@ async def _send_json(ws: Any, payload: dict[str, Any]) -> None:
     await ws.send(json.dumps(payload))
 
 
-async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) -> None:
+async def run_voice_session(
+    identity: DeviceIdentity, show_eyes: bool = True, wake_word: bool = False
+) -> None:
     """WebSocket'e bağlanır, hello doğrulaması yapar ve sesli sohbet döngüsünü çalıştırır."""
     if not identity.websocket_url:
         raise ValueError("websocket_url boş; önce OTA adımını tamamlayın.")
@@ -73,6 +75,8 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
     audio = PipeWireAudio(capture_rate=16000, playback_rate=24000, frame_duration_ms=60)
     codec = OpusCodec(encode_rate=16000, decode_rate=24000, channels=1, frame_duration_ms=60)
 
+    wake_detector = WakeWordDetector(sample_rate=16000) if wake_word else None
+    was_standby = {"v": True}
     enter_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
@@ -80,6 +84,33 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
         while True:
             await loop.run_in_executor(None, sys.stdin.readline)
             await enter_queue.put(1)
+
+    async def _wait_for_wake() -> None:
+        """Bağlantı yokken: Enter/tıklama/uyandırma kelimesini bekler, mikrofonu boşaltır."""
+        sm.enter_standby("uyku (bağlantısız)")
+        if wake_detector is not None:
+            wake_detector.reset()
+        q_task = asyncio.create_task(enter_queue.get())
+        read_task = None
+        try:
+            while True:
+                if read_task is None:
+                    read_task = asyncio.create_task(audio.read_capture_frame())
+                done, _ = await asyncio.wait({q_task, read_task}, return_when=asyncio.FIRST_COMPLETED)
+                if q_task in done:
+                    return
+                pcm = read_task.result()
+                read_task = None
+                if pcm is None:
+                    await asyncio.sleep(0.1)
+                    continue
+                if wake_detector is not None and wake_detector.enabled:
+                    if wake_detector.process_frame(pcm):
+                        return
+        finally:
+            q_task.cancel()
+            if read_task is not None:
+                read_task.cancel()
 
     async def _session() -> None:
         async with websockets.connect(identity.websocket_url, extra_headers=headers) as ws:
@@ -94,12 +125,6 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
 
             session_id = hello_resp.get("session_id", "")
             logger.info("Sunucu hello doğrulandı (session_id=%s)", session_id)
-
-            print("\n" + "-" * 52)
-            print("  XiaoZhi Sesli Köprü Hazır!")
-            print("  [Enter]" + (" veya sağ alttaki göz kutusuna tıklayarak" if show_eyes else "") + " konuşun.")
-            print("  Çıkmak için Ctrl+C.")
-            print("-" * 52 + "\n", flush=True)
 
             async def _toggle_wake() -> None:
                 if sm.state == BridgeState.STANDBY:
@@ -155,6 +180,15 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
                     pcm = await audio.read_capture_frame()
                     if pcm is None:
                         break
+                    if wake_detector is not None and wake_detector.enabled:
+                        if sm.state == BridgeState.STANDBY:
+                            if not was_standby["v"]:
+                                wake_detector.reset()
+                                was_standby["v"] = True
+                            if wake_detector.process_frame(pcm):
+                                await _toggle_wake()
+                        else:
+                            was_standby["v"] = False
                     if sm.state == BridgeState.ACTIVE_LISTEN:
                         if compute_rms(pcm) > 350.0:
                             sm.touch()
@@ -219,6 +253,11 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
                                 },
                             )
 
+            while not enter_queue.empty():
+                enter_queue.get_nowait()
+            if sm.state == BridgeState.STANDBY:
+                await _toggle_wake()
+
             tasks = [
                 asyncio.create_task(_stdin_loop()),
                 asyncio.create_task(_mic_loop()),
@@ -251,17 +290,29 @@ async def run_voice_session(identity: DeviceIdentity, show_eyes: bool = True) ->
             await eyes.start()
             sync_task = asyncio.create_task(_eyes_state_sync())
         await audio.start_capture()
+        print("\n" + "-" * 52)
+        print("  XiaoZhi Sesli Köprü Hazır! (uyku modu: sunucuya bağlı değil)")
+        wake_hint = ["[Enter]"]
+        if show_eyes:
+            wake_hint.append("göz kutusuna tıklama")
+        if wake_detector is not None and wake_detector.enabled:
+            wake_hint.append("'zilli' deme")
+        print("  Uyandırmak için: " + " / ".join(wake_hint))
+        print("  Çıkmak için Ctrl+C.")
+        print("-" * 52 + "\n", flush=True)
         while True:
+            await _wait_for_wake()
             try:
                 await _session()
             except websockets.exceptions.ConnectionClosed as exc:
-                logger.info("Sunucu bağlantıyı kapattı (%s); yeniden bağlanılıyor.", exc)
-            except OSError as exc:
-                logger.warning("Bağlantı hatası (%s); 3 sn sonra tekrar denenecek.", exc)
-                await asyncio.sleep(3.0)
-            sm.enter_standby("bağlantı yenileniyor")
+                logger.info("Sunucu oturumu kapattı (%s); uyandırma bekleniyor.", exc)
+            except Exception as exc:
+                logger.warning("Bağlantı hatası (%s); uyandırma bekleniyor.", exc)
+                await asyncio.sleep(2.0)
+            sm.enter_standby("oturum bitti")
             await audio.flush_playback()
-            await asyncio.sleep(1.0)
+            while not enter_queue.empty():
+                enter_queue.get_nowait()
     finally:
         reader_task.cancel()
         if sync_task:
