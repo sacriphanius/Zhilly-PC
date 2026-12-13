@@ -4,7 +4,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Any, Callable, Coroutine, Dict, Optional
 
 
 @dataclass
@@ -20,8 +20,12 @@ class JobInfo:
 class JobManager:
     """Sohbeti bloklamadan arka plan komutları çalıştırır."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        on_complete: Optional[Callable[[JobInfo], Coroutine[Any, Any, None]]] = None,
+    ) -> None:
         self.jobs: Dict[str, JobInfo] = {}
+        self._on_complete = on_complete
 
     async def start_job(self, command: str) -> JobInfo:
         job_id = uuid.uuid4().hex[:8]
@@ -38,6 +42,11 @@ class JobManager:
             info.returncode = proc.returncode
             info.output = (stdout or b"").decode("utf-8", errors="replace")[-2000:]
             info.status = "done" if proc.returncode == 0 else "failed"
+            if self._on_complete is not None:
+                try:
+                    await self._on_complete(info)
+                except Exception:
+                    pass
 
         asyncio.create_task(_runner())
         return info

@@ -32,7 +32,7 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
   - `process_tools`: En çok RAM/CPU kullanan süreçleri listeleme (`top`), donanım sıcaklıklarını okuma (`temps`) ve uygulama kapatma (`kill`).
   - `bluetooth_ops`: Eşleşmiş Bluetooth cihazlarını listeleme, bağlama ve ayırma (`bluetoothctl`).
   - `git_ops`: Proje klasöründe `git status`, `git log` ve `git diff` özeti alma.
-  - `run_shell` & `job_status`: Kabuk komutu çalıştırma; uzun işlerde `background=true` ile sohbeti bloklamadan arka planda yürütme.
+  - `run_shell` & `job_status`: Kabuk komutu çalıştırma; uzun işlerde `background=true` ile sohbeti bloklamadan arka planda yürütme (iş/indirme tamamlandığında otomatik masaüstü bildirimi + sesli uyarı verir).
   - `enter_sleep`: Veda TTS'i bitince `STANDBY` durumuna geçme.
 - **Masaüstü, Pencere & Medya (`src/mcp/desktop_tools.py`):**
   - `window_app`: Uygulama/URL açma (`open_app`, `open_url`), pencere listeleme (`list_windows`), kendi terminalini hariç tutarak pencere odaklama/kapatma (`focus_window`, `close_window`), büyütme/küçültme (`maximize_window`, `minimize_window`), açık Konsole oturumuna `qdbus` ile doğrudan komut yazma (`send_to_terminal`), `xdotool` ile yazı/tuş gönderme (`type_text`, `press_key`).

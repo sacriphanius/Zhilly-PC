@@ -71,7 +71,27 @@ async def run_voice_session(
     headers = _build_ws_headers(identity)
     sm = StateMachine()
     guard = SecurityGuard()
-    jobs = JobManager()
+    audio = PipeWireAudio(capture_rate=16000, playback_rate=24000, frame_duration_ms=60)
+    codec = OpusCodec(encode_rate=16000, decode_rate=24000, channels=1, frame_duration_ms=60)
+
+    async def _on_job_complete(info: Any) -> None:
+        ok = info.status == "done"
+        title = "Zhilly: İş Tamamlandı" if ok else "Zhilly: İş Başarısız"
+        summary = f"[{info.job_id}] {info.command[:60]}"
+        print(f"\n[{title}] {summary}\n", flush=True)
+        await audio.play_wake_chime()
+        proc = await asyncio.create_subprocess_exec(
+            "notify-send",
+            "-u",
+            "normal" if ok else "critical",
+            title,
+            summary,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await proc.wait()
+
+    jobs = JobManager(on_complete=_on_job_complete)
     mcp_registry = McpRegistry()
     register_system_tools(mcp_registry, guard, jobs, sm)
     register_desktop_tools(mcp_registry, jobs)
@@ -79,8 +99,6 @@ async def run_voice_session(
     register_notes_tools(mcp_registry)
     register_vision_tools(mcp_registry)
     register_web_tools(mcp_registry)
-    audio = PipeWireAudio(capture_rate=16000, playback_rate=24000, frame_duration_ms=60)
-    codec = OpusCodec(encode_rate=16000, decode_rate=24000, channels=1, frame_duration_ms=60)
 
     wake_detector = WakeWordDetector(sample_rate=16000) if wake_word else None
     was_standby = {"v": True}
