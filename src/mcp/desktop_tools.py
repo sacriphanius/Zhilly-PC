@@ -44,6 +44,9 @@ def register_desktop_tools(registry: McpRegistry) -> None:
         if action in ("play_pause", "next", "previous"):
             sub = "play-pause" if action == "play_pause" else action
             return await _run(f"playerctl {sub}")
+        if action == "now_playing":
+            out = await _run("playerctl metadata --format '{{artist}} - {{title}}'")
+            return out if out else "Şu an çalan medya bilgisi bulunamadı."
         return f"Desteklenmeyen medya eylemi: {action}"
 
     async def window_app(action: str, target: str = "") -> str:
@@ -69,6 +72,15 @@ def register_desktop_tools(registry: McpRegistry) -> None:
         if action == "close_window" and target:
             await _run(f"wmctrl -c {shlex.quote(target)}")
             return f"Pencere kapatıldı: {target}"
+        if action == "maximize_window":
+            if target:
+                await _run(f"wmctrl -r {shlex.quote(target)} -b toggle,maximized_vert,maximized_horz")
+            else:
+                await _run("wmctrl -r :ACTIVE: -b toggle,maximized_vert,maximized_horz")
+            return "Pencere büyütme/küçültme durumu değiştirildi."
+        if action == "minimize_window":
+            await _run("xdotool getactivewindow windowminimize")
+            return "Aktif pencere simge durumuna küçültüldü."
         if action == "type_text" and target:
             if not shutil.which("xdotool"):
                 return "Hata: Genel pencereye yazı yazmak için 'xdotool' kurulu değil (sudo apt install xdotool)."
@@ -175,7 +187,7 @@ def register_desktop_tools(registry: McpRegistry) -> None:
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["volume_up", "volume_down", "mute", "play_pause", "next", "previous"],
+                    "enum": ["volume_up", "volume_down", "mute", "play_pause", "next", "previous", "now_playing"],
                 },
                 "value": {"type": "integer"},
             },
@@ -197,6 +209,8 @@ def register_desktop_tools(registry: McpRegistry) -> None:
                         "list_windows",
                         "focus_window",
                         "close_window",
+                        "maximize_window",
+                        "minimize_window",
                         "type_text",
                         "press_key",
                         "send_to_terminal",

@@ -14,8 +14,13 @@ WINDOW_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
 
 
 class EyesProcess:
-    def __init__(self, on_click: Callable[[], Coroutine[Any, Any, None]]) -> None:
+    def __init__(
+        self,
+        on_click: Callable[[], Coroutine[Any, Any, None]],
+        on_quit: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+    ) -> None:
         self._on_click = on_click
+        self._on_quit = on_quit
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._reader: Optional[asyncio.Task] = None
         self._last_state: Optional[str] = None
@@ -47,6 +52,10 @@ class EyesProcess:
                     await self._on_click()
                 except Exception:
                     logger.exception("Göz penceresi tıklama işlemi başarısız")
+            elif line.strip() == b"QUIT":
+                if self._on_quit:
+                    await self._on_quit()
+                return
 
     def set_state(self, state: BridgeState) -> None:
         name = state.value

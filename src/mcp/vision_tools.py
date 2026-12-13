@@ -23,18 +23,17 @@ async def _run_exec(*args: str) -> tuple[int, bytes]:
 
 
 async def _take_screenshot(out_path: Path, mode: str = "fullscreen") -> str | None:
+    if shutil.which("scrot"):
+        args = ["scrot", "-u", "-o", str(out_path)] if mode == "active" else ["scrot", "-o", str(out_path)]
+        rc, _ = await _run_exec(*args)
+        if rc == 0 and out_path.exists() and out_path.stat().st_size > 0:
+            return None
     if shutil.which("spectacle"):
         flag = "-a" if mode == "active" else "-f"
         rc, _ = await _run_exec("spectacle", "-b", "-n", flag, "-o", str(out_path))
-    elif shutil.which("scrot"):
-        args = ["scrot", "-u", str(out_path)] if mode == "active" else ["scrot", str(out_path)]
-        rc, _ = await _run_exec(*args)
-    else:
-        return "Hata: Ekran görüntüsü için 'spectacle' veya 'scrot' bulunamadı."
-
-    if rc != 0 or not out_path.exists():
-        return "Hata: Ekran görüntüsü alınamadı."
-    return None
+        if rc == 0 and out_path.exists() and out_path.stat().st_size > 0:
+            return None
+    return "Hata: Ekran görüntüsü alınamadı ('scrot' veya 'spectacle' başarısız)."
 
 
 async def _ocr_words(img_path: Path) -> list[dict]:
@@ -74,16 +73,14 @@ async def _ocr_words(img_path: Path) -> list[dict]:
 
 def register_vision_tools(registry: McpRegistry) -> None:
     async def capture_screen(mode: str = "fullscreen") -> str:
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-            out_path = Path(tmp.name)
-        try:
-            err = await _take_screenshot(out_path, mode)
-            if err:
-                return err
-            b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
-            return f"data:image/png;base64,{b64[:2000]}... (toplam {len(b64)} karakter)"
-        finally:
-            out_path.unlink(missing_ok=True)
+        win_title = ""
+        if shutil.which("xdotool"):
+            _, out = await _run_exec("xdotool", "getactivewindow", "getwindowname")
+            win_title = out.decode("utf-8", errors="replace").strip()
+        text = await read_screen(mode=mode)
+        if win_title:
+            return f"Aktif pencere: {win_title}\n\nEkrandaki yazılar:\n{text}"
+        return f"Ekrandaki yazılar:\n{text}"
 
     async def capture_camera(device: str = "/dev/video0") -> str:
         if not Path(device).exists():
@@ -105,13 +102,13 @@ def register_vision_tools(registry: McpRegistry) -> None:
         finally:
             out_path.unlink(missing_ok=True)
 
-    async def read_screen() -> str:
+    async def read_screen(mode: str = "fullscreen") -> str:
         if not shutil.which("tesseract"):
             return "Hata: Ekran okumak için 'tesseract' kurulu değil (sudo apt install tesseract-ocr tesseract-ocr-tur)."
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
             out_path = Path(tmp.name)
         try:
-            err = await _take_screenshot(out_path, "fullscreen")
+            err = await _take_screenshot(out_path, mode)
             if err:
                 return err
             words = await _ocr_words(out_path)

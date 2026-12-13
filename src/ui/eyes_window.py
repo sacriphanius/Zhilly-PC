@@ -140,6 +140,17 @@ def main() -> None:
     label.bind("<B1-Motion>", on_motion)
     label.bind("<ButtonRelease-1>", on_release)
 
+    menu = tk.Menu(root, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
+    menu.add_command(label="Dinle / Uyut", command=lambda: print("CLICK", flush=True))
+    menu.add_separator()
+    menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
+
+    def on_right_click(event: tk.Event) -> str:
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+    label.bind("<Button-3>", on_right_click)
+
     cmds: "queue.Queue[str]" = queue.Queue()
 
     def stdin_reader() -> None:
