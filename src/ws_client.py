@@ -15,6 +15,7 @@ from audio.wake_word import WakeWordDetector, compute_rms
 from identity import DeviceIdentity
 from mcp.desktop_tools import register_desktop_tools
 from mcp.job_manager import JobManager
+from mcp.memory_tools import register_memory_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.registry import McpRegistry
 from mcp.system_tools import register_system_tools
@@ -74,6 +75,7 @@ async def run_voice_session(
     mcp_registry = McpRegistry()
     register_system_tools(mcp_registry, guard, jobs, sm)
     register_desktop_tools(mcp_registry, jobs)
+    register_memory_tools(mcp_registry)
     register_notes_tools(mcp_registry)
     register_vision_tools(mcp_registry)
     register_web_tools(mcp_registry)
