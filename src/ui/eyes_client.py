@@ -53,9 +53,19 @@ class EyesProcess:
         if name == self._last_state:
             return
         self._last_state = name
+        self._send_cmd(name)
+
+    def set_emotion(self, emotion: str) -> None:
+        if emotion:
+            self._send_cmd(f"emotion:{emotion}")
+
+    def clear_emotion(self) -> None:
+        self._send_cmd("clear_emotion")
+
+    def _send_cmd(self, cmd: str) -> None:
         if self._proc and self._proc.stdin and self._proc.returncode is None:
             try:
-                self._proc.stdin.write((name + "\n").encode())
+                self._proc.stdin.write((cmd + "\n").encode())
             except Exception:
                 pass
 

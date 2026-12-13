@@ -33,6 +33,26 @@ STATE_ANIM = {
     "active_speaking": "happy",
 }
 
+EMOTION_MAP = {
+    "happy": "happy",
+    "laughing": "happy",
+    "funny": "happy",
+    "loving": "happy",
+    "confident": "happy",
+    "sad": "sad",
+    "crying": "cry",
+    "cry": "cry",
+    "angry": "angry",
+    "confused": "confused",
+    "thinking": "confused",
+    "shocked": "shocked",
+    "surprised": "shocked",
+    "winking": "winking",
+    "neutral": "neutral",
+    "sleepy": "sleep",
+    "sleep": "sleep",
+}
+
 
 def _png_photo(img: Image.Image) -> tk.PhotoImage:
     buf = io.BytesIO()
@@ -86,6 +106,9 @@ def main() -> None:
         "active_thinking": _load_animation(STATE_ANIM["active_thinking"], False),
         "active_speaking": _load_animation(STATE_ANIM["active_speaking"], False),
     }
+    for anim_name in set(EMOTION_MAP.values()):
+        if anim_name not in animations:
+            animations[anim_name] = _load_animation(anim_name, False)
 
     drag = {"sx": 0, "sy": 0, "wx": 0, "wy": 0, "moved": False}
 
@@ -126,7 +149,7 @@ def main() -> None:
 
     threading.Thread(target=stdin_reader, daemon=True).start()
 
-    current = {"state": "standby", "idx": 0}
+    current = {"state": "standby", "emotion": None, "idx": 0}
 
     def tick() -> None:
         try:
@@ -135,13 +158,23 @@ def main() -> None:
                 if cmd == "__quit__":
                     root.destroy()
                     return
-                if cmd in animations and cmd != current["state"]:
+                if cmd.startswith("emotion:"):
+                    emo = EMOTION_MAP.get(cmd.split(":", 1)[1].strip().lower())
+                    if emo and emo in animations:
+                        current["emotion"] = emo
+                        current["idx"] = 0
+                elif cmd == "clear_emotion":
+                    current["emotion"] = None
+                elif cmd in animations and cmd != current["state"]:
                     current["state"] = cmd
+                    if cmd == "standby":
+                        current["emotion"] = None
                     current["idx"] = 0
         except queue.Empty:
             pass
 
-        frames = animations[current["state"]]
+        key = current["emotion"] if (current["emotion"] and current["state"] != "standby") else current["state"]
+        frames = animations[key]
         photo = frames[current["idx"] % len(frames)]
         label.configure(image=photo)
         label.image = photo

@@ -218,6 +218,7 @@ async def run_voice_session(
                         if state == "start":
                             sm.on_tts_start()
                         elif state == "stop":
+                            eyes.clear_emotion()
                             new_state = sm.on_tts_stop()
                             if new_state == BridgeState.ACTIVE_LISTEN:
                                 await _send_json(
@@ -230,9 +231,14 @@ async def run_voice_session(
                                     },
                                 )
                         elif state == "sentence_start":
+                            if data.get("emotion"):
+                                eyes.set_emotion(data["emotion"])
                             text = data.get("text", "")
                             if text:
                                 print(f"XiaoZhi: {text}", flush=True)
+                    elif msg_type == "llm":
+                        if data.get("emotion"):
+                            eyes.set_emotion(data["emotion"])
                     elif msg_type == "stt":
                         text = data.get("text", "")
                         if text:
@@ -277,6 +283,26 @@ async def run_voice_session(
         await enter_queue.put(1)
 
     eyes = EyesProcess(_on_eyes_click)
+
+    def _mcp_set_emotion(emotion: str) -> str:
+        eyes.set_emotion(emotion)
+        return f"Göz ifadesi ayarlandı: {emotion}"
+
+    mcp_registry.register(
+        "set_emotion",
+        "Zhilly'nin göz ifadesini duyguya göre değiştirir (happy, sad, angry, confused, cry, shocked, winking, neutral, sleepy).",
+        {
+            "type": "object",
+            "properties": {
+                "emotion": {
+                    "type": "string",
+                    "enum": ["happy", "sad", "angry", "confused", "cry", "shocked", "winking", "neutral", "sleepy"],
+                },
+            },
+            "required": ["emotion"],
+        },
+        _mcp_set_emotion,
+    )
 
     async def _eyes_state_sync() -> None:
         while True:
