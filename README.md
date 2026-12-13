@@ -60,9 +60,12 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
 - **İfade Kontrolü (`src/ws_client.py`):**
   - `set_emotion`: Göz penceresindeki ifadeyi doğrudan değiştirme.
 
-### 5. Güvenlik (`src/security/guard.py`, `config/policy.json`)
+### 5. Güvenlik & Savunma (`src/security/`, `src/mcp/security_tools.py`, `config/policy.json`)
 - Dosya erişimleri izinli dizinlerle sınırlandırılır.
 - `rm -rf`, `mkfs`, `dd if=`, `shutdown`, `reboot`, `poweroff`, `sudo` gibi riskli komutlar `confirmed=true` (açık sesli onay) olmadan çalıştırılmaz.
+- `url_safety`: Açmadan önce linklerin yönlendirme zincirini, Punycode/IP ve HTTP risklerini analiz eder.
+- `file_safety`: Dosyaların `SHA-256` özetini, çalıştırılabilir izinlerini, çift uzantı/`.desktop` risklerini ve isteğe bağlı ClamAV taramasını yapar.
+- **USB Gözlemcisi (`src/security/usb_guard.py`):** Arka planda `lsusb` değişimini izleyip yeni bir USB cihazı takıldığında anında masaüstü bildirimi ve sesli uyarı verir.
 
 ---
 

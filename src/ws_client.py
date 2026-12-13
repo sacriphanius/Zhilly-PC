@@ -18,10 +18,12 @@ from mcp.job_manager import JobManager
 from mcp.memory_tools import register_memory_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.registry import McpRegistry
+from mcp.security_tools import register_security_tools
 from mcp.system_tools import register_system_tools
 from mcp.vision_tools import register_vision_tools
 from mcp.web_tools import register_web_tools
 from security.guard import SecurityGuard
+from security.usb_guard import watch_usb_devices
 from state_machine import BridgeState, StateMachine
 from ui.eyes_client import EyesProcess
 
@@ -97,6 +99,7 @@ async def run_voice_session(
     register_desktop_tools(mcp_registry, jobs)
     register_memory_tools(mcp_registry)
     register_notes_tools(mcp_registry)
+    register_security_tools(mcp_registry, guard)
     register_vision_tools(mcp_registry)
     register_web_tools(mcp_registry)
 
@@ -345,7 +348,22 @@ async def run_voice_session(
             eyes.set_state(sm.state)
             await asyncio.sleep(0.1)
 
+    async def _on_new_usb(dev_line: str) -> None:
+        print(f"\n[USB UYARISI] Yeni aygıt takıldı: {dev_line}\n", flush=True)
+        await audio.play_wake_chime()
+        proc = await asyncio.create_subprocess_exec(
+            "notify-send",
+            "-u",
+            "critical",
+            "Zhilly USB Uyarısı",
+            f"Yeni USB aygıtı takıldı:\n{dev_line}",
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await proc.wait()
+
     reader_task = asyncio.create_task(_stdin_reader())
+    usb_task = asyncio.create_task(watch_usb_devices(_on_new_usb))
     sync_task = None
     try:
         if show_eyes:
@@ -379,6 +397,7 @@ async def run_voice_session(
                 enter_queue.get_nowait()
     finally:
         reader_task.cancel()
+        usb_task.cancel()
         if sync_task:
             sync_task.cancel()
         await eyes.stop()
