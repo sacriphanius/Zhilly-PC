@@ -4,6 +4,8 @@ import asyncio
 import logging
 from typing import Optional
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,6 +72,19 @@ class PipeWireAudio:
         if self._play_proc and self._play_proc.stdin:
             self._play_proc.stdin.write(pcm_bytes)
             await self._play_proc.stdin.drain()
+
+    async def play_wake_chime(self) -> None:
+        """Uyandırma anında kısa, yumuşak bir iki notalı sesli geri bildirim çalar."""
+        sr = self.playback_rate
+        t1 = np.linspace(0, 0.08, int(sr * 0.08), endpoint=False)
+        t2 = np.linspace(0, 0.10, int(sr * 0.10), endpoint=False)
+        env1 = np.sin(np.pi * t1 / 0.08)
+        env2 = np.sin(np.pi * t2 / 0.10)
+        tone1 = 0.25 * env1 * np.sin(2 * np.pi * 587.33 * t1)
+        tone2 = 0.25 * env2 * np.sin(2 * np.pi * 880.00 * t2)
+        wave = np.concatenate([tone1, tone2])
+        pcm = (wave * 32767.0).astype(np.int16).tobytes()
+        await self.write_playback(pcm)
 
     async def flush_playback(self) -> None:
         """Barge-in durumunda aktif oynatma kuyruğunu anında temizler."""

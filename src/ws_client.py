@@ -138,6 +138,7 @@ async def run_voice_session(
             async def _toggle_wake() -> None:
                 if sm.state == BridgeState.STANDBY:
                     sm.wake_up()
+                    await audio.play_wake_chime()
                     await _send_json(
                         ws,
                         {
