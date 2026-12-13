@@ -121,6 +121,13 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
                 return "Hata: Tuş göndermek için 'xdotool' kurulu değil (sudo apt install xdotool)."
             await _run(f"xdotool key {shlex.quote(target)}")
             return f"Tuş gönderildi: {target}"
+        if action in ("scroll_down", "scroll_up"):
+            if not shutil.which("xdotool"):
+                return "Hata: Kaydırma için 'xdotool' kurulu değil."
+            steps = int(target) if target.isdigit() else 5
+            btn = "5" if action == "scroll_down" else "4"
+            await _run(f"xdotool click --repeat {max(1, min(steps, 30))} {btn}")
+            return f"Sayfa {'aşağı' if action == 'scroll_down' else 'yukarı'} kaydırıldı ({steps} adım)."
         if action == "send_to_terminal" and target:
             services = await _run("qdbus | grep org.kde.konsole")
             if not services:
@@ -276,6 +283,8 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
                         "minimize_window",
                         "type_text",
                         "press_key",
+                        "scroll_down",
+                        "scroll_up",
                         "send_to_terminal",
                     ],
                 },
