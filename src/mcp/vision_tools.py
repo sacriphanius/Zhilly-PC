@@ -102,7 +102,7 @@ def register_vision_tools(registry: McpRegistry) -> None:
         finally:
             out_path.unlink(missing_ok=True)
 
-    async def read_screen(mode: str = "fullscreen") -> str:
+    async def read_screen(mode: str = "fullscreen", region: str = "full") -> str:
         if not shutil.which("tesseract"):
             return "Hata: Ekran okumak için 'tesseract' kurulu değil (sudo apt install tesseract-ocr tesseract-ocr-tur)."
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
@@ -114,11 +114,26 @@ def register_vision_tools(registry: McpRegistry) -> None:
             words = await _ocr_words(out_path)
             if not words:
                 return "Ekranda okunabilir metin bulunamadı."
+
+            if region != "full":
+                from PIL import Image
+                w_img, h_img = Image.open(out_path).size
+                if region == "right":
+                    words = [w for w in words if w["x"] >= int(w_img * 0.32)]
+                elif region == "left":
+                    words = [w for w in words if w["x"] < int(w_img * 0.35)]
+                elif region == "bottom":
+                    words = [w for w in words if w["y"] >= int(h_img * 0.45)]
+                if not words:
+                    return f"Seçilen bölgede ({region}) okunabilir metin bulunamadı."
+
             lines: dict[tuple, list[str]] = {}
             for w in words:
                 lines.setdefault(w["line"], []).append(w["text"])
-            joined = [" ".join(toks) for toks in lines.values()]
-            return "\n".join(joined[:120])[:3500]
+            joined = "\n".join(" ".join(toks) for toks in lines.values())
+            if len(joined) > 3500:
+                return joined[:1000] + "\n...\n" + joined[-2400:]
+            return joined
         finally:
             out_path.unlink(missing_ok=True)
 
@@ -178,8 +193,14 @@ def register_vision_tools(registry: McpRegistry) -> None:
     )
     registry.register(
         "read_screen",
-        "Ekrandaki yazıları OCR (tesseract) ile okur.",
-        {"type": "object", "properties": {}},
+        "Ekrandaki yazıları OCR (tesseract) ile okur. WhatsApp/Discord gibi sohbet uygulamalarında açık sohbet alanı için region='right' veya alt kısım için region='bottom' kullanılabilir.",
+        {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["fullscreen", "active"]},
+                "region": {"type": "string", "enum": ["full", "right", "left", "bottom"]},
+            },
+        },
         read_screen,
     )
     registry.register(
