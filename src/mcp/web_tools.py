@@ -1,0 +1,95 @@
+"""Web ve YouTube arama sonuçlarını başlık + URL olarak listeleyen MCP aracı."""
+
+import asyncio
+import html
+import json
+import re
+import shutil
+import urllib.parse
+
+import aiohttp
+
+from mcp.registry import McpRegistry
+
+
+async def _search_youtube(query: str, limit: int) -> list[dict]:
+    if not shutil.which("yt-dlp"):
+        return []
+    proc = await asyncio.create_subprocess_exec(
+        "yt-dlp",
+        "--flat-playlist",
+        "--dump-json",
+        f"ytsearch{limit}:{query}",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    out, _ = await proc.communicate()
+    results = []
+    for idx, line in enumerate(out.decode("utf-8", errors="replace").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+            vid_id = item.get("id", "")
+            url = item.get("webpage_url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else "")
+            results.append(
+                {
+                    "index": idx,
+                    "title": item.get("title", ""),
+                    "channel": item.get("channel") or item.get("uploader", ""),
+                    "url": url,
+                }
+            )
+        except json.JSONDecodeError:
+            continue
+    return results
+
+
+async def _search_duckduckgo(query: str, limit: int) -> list[dict]:
+    url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote_plus(query)}"
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+    async with aiohttp.ClientSession(headers=headers) as session:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+            body = await resp.text()
+
+    pattern = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+    results = []
+    for idx, (href, raw_title) in enumerate(pattern.findall(body), 1):
+        title = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+        if "uddg=" in href:
+            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+            href = parsed.get("uddg", [href])[0]
+        results.append({"index": idx, "title": title, "url": href})
+        if len(results) >= limit:
+            break
+    return results
+
+
+def register_web_tools(registry: McpRegistry) -> None:
+    async def search_web_links(query: str, source: str = "web", limit: int = 5) -> str:
+        limit = max(1, min(limit, 10))
+        if source == "youtube":
+            results = await _search_youtube(query, limit)
+            if not results:
+                return "YouTube araması yapılamadı ('yt-dlp' kurulu olmayabilir) veya sonuç bulunamadı."
+            return json.dumps(results, ensure_ascii=False)
+
+        results = await _search_duckduckgo(query, limit)
+        if not results:
+            return "Arama sonucu bulunamadı."
+        return json.dumps(results, ensure_ascii=False)
+
+    registry.register(
+        "search_web_links",
+        "Web (DuckDuckGo) veya YouTube araması yapıp numaralı başlık ve URL listesi döndürür; seçilen URL window_app(open_url) ile açılabilir.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "source": {"type": "string", "enum": ["web", "youtube"]},
+                "limit": {"type": "integer"},
+            },
+            "required": ["query"],
+        },
+        search_web_links,
+    )

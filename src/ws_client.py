@@ -17,6 +17,7 @@ from mcp.job_manager import JobManager
 from mcp.registry import McpRegistry
 from mcp.system_tools import register_system_tools
 from mcp.vision_tools import register_vision_tools
+from mcp.web_tools import register_web_tools
 from security.guard import SecurityGuard
 from state_machine import BridgeState, StateMachine
 from ui.eyes_client import EyesProcess
@@ -72,6 +73,7 @@ async def run_voice_session(
     register_system_tools(mcp_registry, guard, jobs, sm)
     register_desktop_tools(mcp_registry)
     register_vision_tools(mcp_registry)
+    register_web_tools(mcp_registry)
     audio = PipeWireAudio(capture_rate=16000, playback_rate=24000, frame_duration_ms=60)
     codec = OpusCodec(encode_rate=16000, decode_rate=24000, channels=1, frame_duration_ms=60)
 
