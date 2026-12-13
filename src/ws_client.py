@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import signal
 import sys
 from typing import Any
 
@@ -72,7 +73,7 @@ async def run_voice_session(
     jobs = JobManager()
     mcp_registry = McpRegistry()
     register_system_tools(mcp_registry, guard, jobs, sm)
-    register_desktop_tools(mcp_registry)
+    register_desktop_tools(mcp_registry, jobs)
     register_notes_tools(mcp_registry)
     register_vision_tools(mcp_registry)
     register_web_tools(mcp_registry)
@@ -83,6 +84,10 @@ async def run_voice_session(
     was_standby = {"v": True}
     enter_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
+    try:
+        loop.add_signal_handler(signal.SIGUSR1, lambda: enter_queue.put_nowait(1))
+    except NotImplementedError:
+        pass
 
     async def _stdin_reader() -> None:
         while True:

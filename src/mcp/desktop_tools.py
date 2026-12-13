@@ -5,6 +5,9 @@ import os
 import shlex
 import shutil
 
+from pathlib import Path
+
+from mcp.job_manager import JobManager
 from mcp.registry import McpRegistry
 
 APP_ALIASES = {
@@ -53,7 +56,7 @@ async def _find_target_window_id(target: str) -> str | None:
     return candidates[-1] if candidates else None
 
 
-def register_desktop_tools(registry: McpRegistry) -> None:
+def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None) -> None:
     async def audio_media(action: str, value: int = 10) -> str:
         if action == "volume_up":
             return await _run(f"pactl set-sink-volume @DEFAULT_SINK@ +{value}%")
@@ -206,6 +209,39 @@ def register_desktop_tools(registry: McpRegistry) -> None:
             return f"Oynatılıyor: {query_or_url}"
         return "Geçersiz media_stream parametresi."
 
+    async def media_download(url: str, format_type: str = "mp3") -> str:
+        if not shutil.which("yt-dlp"):
+            return "Hata: 'yt-dlp' kurulu değil."
+        dl_dir = Path.home() / "İndirilenler"
+        if not dl_dir.exists():
+            dl_dir = Path.home() / "Downloads"
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        out_tpl = str(dl_dir / "%(title)s.%(ext)s")
+        if format_type == "mp3":
+            cmd = f"yt-dlp -x --audio-format mp3 -o {shlex.quote(out_tpl)} {shlex.quote(url)}"
+        else:
+            cmd = f"yt-dlp -f 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/mp4' -o {shlex.quote(out_tpl)} {shlex.quote(url)}"
+        if jobs is not None:
+            info = await jobs.start_job(cmd)
+            return f"İndirme arka planda başlatıldı (job_id={info.job_id}, hedef={dl_dir})."
+        return await _run(cmd)
+
+    async def run_scene(scene: str) -> str:
+        if scene == "work":
+            await window_app("open_app", "terminal")
+            return "Çalışma modu başlatıldı (Konsole açıldı)."
+        if scene == "break":
+            await _run("playerctl pause")
+            await power_session("lock")
+            return "Mola modu: medya durduruldu ve ekran kilitlendi."
+        if scene == "game":
+            await _run("playerctl pause")
+            if shutil.which("pcsx2"):
+                await window_app("open_app", "pcsx2")
+                return "Oyun modu: medya durduruldu ve PCSX2 başlatıldı."
+            return "Oyun modu: medya durduruldu."
+        return f"Bilinmeyen mod: {scene}"
+
     registry.register(
         "audio_media",
         "Sistem sesini ve medya oynatıcıyı (ses aç/kıs, mute, play/pause, next) kontrol eder.",
@@ -315,4 +351,29 @@ def register_desktop_tools(registry: McpRegistry) -> None:
             "required": ["action"],
         },
         media_stream,
+    )
+    registry.register(
+        "media_download",
+        "yt-dlp ile videoyu MP3 ses veya MP4 video olarak arka planda İndirilenler klasörüne indirir.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "format_type": {"type": "string", "enum": ["mp3", "mp4"]},
+            },
+            "required": ["url"],
+        },
+        media_download,
+    )
+    registry.register(
+        "run_scene",
+        "Tek komutla masaüstü modlarını çalıştırır: work (çalışma), break (mola/kilitle), game (oyun).",
+        {
+            "type": "object",
+            "properties": {
+                "scene": {"type": "string", "enum": ["work", "break", "game"]},
+            },
+            "required": ["scene"],
+        },
+        run_scene,
     )

@@ -29,12 +29,17 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
   - `file_ops`: İzinli dizinlerde dosya listeleme ve okuma.
   - `read_document`: PDF (`pdftotext` ile sayfa aralığıyla) ve metin/Markdown/kod dosyalarını (`offset` ile) okuyup özetleme.
   - `find_docs`: Belirtilen dizinde uzantı (`.pdf`, `.md` vb.) veya isimle doküman arama.
+  - `process_tools`: En çok RAM/CPU kullanan süreçleri listeleme (`top`), donanım sıcaklıklarını okuma (`temps`) ve uygulama kapatma (`kill`).
+  - `bluetooth_ops`: Eşleşmiş Bluetooth cihazlarını listeleme, bağlama ve ayırma (`bluetoothctl`).
+  - `git_ops`: Proje klasöründe `git status`, `git log` ve `git diff` özeti alma.
   - `run_shell` & `job_status`: Kabuk komutu çalıştırma; uzun işlerde `background=true` ile sohbeti bloklamadan arka planda yürütme.
   - `enter_sleep`: Veda TTS'i bitince `STANDBY` durumuna geçme.
 - **Masaüstü, Pencere & Medya (`src/mcp/desktop_tools.py`):**
   - `window_app`: Uygulama/URL açma (`open_app`, `open_url`), pencere listeleme (`list_windows`), kendi terminalini hariç tutarak pencere odaklama/kapatma (`focus_window`, `close_window`), büyütme/küçültme (`maximize_window`, `minimize_window`), açık Konsole oturumuna `qdbus` ile doğrudan komut yazma (`send_to_terminal`), `xdotool` ile yazı/tuş gönderme (`type_text`, `press_key`).
   - `audio_media`: Ses açma/kısma, mute, oynat/duraklat, sonraki/önceki parça ve çalan parça bilgisi (`now_playing`).
   - `media_stream`: `mpv` / `yt-dlp` ile arka planda müzik/ses akışı (`play`, `stop`).
+  - `media_download`: `yt-dlp` ile videoları arka planda MP3 veya MP4 olarak İndirilenler klasörüne indirme.
+  - `run_scene`: Tek komutla masaüstü modlarını çalıştırma (`work`, `break`, `game`).
   - `clipboard_ops`: KDE Klipper panosundan metin okuma ve panoya yazma.
   - `kde_control`: Ekran parlaklığı, sanal masaüstü geçişi ve Wi-Fi durumu.
   - `power_session`: Ekran kilitleme (`loginctl lock-session`).
@@ -79,4 +84,7 @@ zilli          # Göz penceresi açık, Enter / tıklama ile uyandırma
 zilli -w       # Göz penceresi açık + "zilli" sesli uyandırma
 zilli -x       # Göz penceresi kapalı
 zilli -x -w    # Göz penceresi kapalı + "zilli" sesli uyandırma
+zilli-wake     # Çalışan Zhilly'ye dışarıdan uyandırma sinyali gönderir (KDE global kısayol için)
 ```
+
+KDE Uygulama Menüsü'nde **Zhilly Asistan** (`~/.local/share/applications/zhilly.desktop`) kısayolu mevcuttur; KDE Kısayollar ayarından `zilli-wake` komutuna `Super+Z` atayarak her yerden tek tuşla uyandırabilirsiniz.

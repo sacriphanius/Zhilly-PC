@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 
@@ -134,6 +135,49 @@ def register_system_tools(
                     return json.dumps(matches, ensure_ascii=False)
         return json.dumps(matches, ensure_ascii=False) if matches else "Eşleşen doküman bulunamadı."
 
+    async def process_tools(action: str, target: str = "") -> str:
+        if action == "top":
+            _, out = await _run_cmd("ps -eo pid,comm,%cpu,%mem --sort=-%mem | head -n 8")
+            return out
+        if action == "temps":
+            if not shutil.which("sensors"):
+                return "Hata: 'sensors' (lm-sensors) kurulu değil."
+            _, out = await _run_cmd("sensors | head -n 30")
+            return out
+        if action == "kill" and target:
+            rc, out = await _run_cmd(f"pkill -f {shlex.quote(target)}")
+            return f"Kapatma sinyali gönderildi: {target}" if rc == 0 else f"Eşleşen süreç bulunamadı: {target}"
+        return "Geçersiz process_tools parametresi."
+
+    async def bluetooth_ops(action: str, device_mac: str = "") -> str:
+        if not shutil.which("bluetoothctl"):
+            return "Hata: 'bluetoothctl' kurulu değil."
+        if action == "list":
+            _, out = await _run_cmd("bluetoothctl devices")
+            return out or "Eşleşmiş Bluetooth aygıtı yok."
+        if action == "connect" and device_mac:
+            _, out = await _run_cmd(f"bluetoothctl connect {shlex.quote(device_mac)}")
+            return out
+        if action == "disconnect" and device_mac:
+            _, out = await _run_cmd(f"bluetoothctl disconnect {shlex.quote(device_mac)}")
+            return out
+        return "Geçersiz bluetooth_ops parametresi."
+
+    async def git_ops(action: str, directory: str = ".", limit: int = 5) -> str:
+        base = guard.check_path(directory)
+        if not (base / ".git").exists():
+            return f"Git deposu bulunamadı: {base}"
+        if action == "status":
+            _, out = await _run_cmd(f"git -C {shlex.quote(str(base))} status --short")
+            return out or "Çalışma dizini temiz."
+        if action == "log":
+            _, out = await _run_cmd(f"git -C {shlex.quote(str(base))} log --oneline -n {max(1, min(limit, 15))}")
+            return out or "Commit bulunamadı."
+        if action == "diff":
+            _, out = await _run_cmd(f"git -C {shlex.quote(str(base))} diff --stat")
+            return out or "Değişiklik yok."
+        return "Geçersiz git_ops eylemi."
+
     registry.register(
         "system_info",
         "Bilgisayarın CPU yükü, RAM ve disk durumunu döndürür.",
@@ -209,4 +253,44 @@ def register_system_tools(
             },
         },
         find_docs,
+    )
+    registry.register(
+        "process_tools",
+        "En çok kaynak tüketen süreçleri listeler, donanım sıcaklıklarını okur veya donan uygulamayı kapatır.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["top", "temps", "kill"]},
+                "target": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        process_tools,
+    )
+    registry.register(
+        "bluetooth_ops",
+        "Bluetooth cihazlarını listeler, bağlar veya bağlantısını keser.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["list", "connect", "disconnect"]},
+                "device_mac": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        bluetooth_ops,
+    )
+    registry.register(
+        "git_ops",
+        "Proje klasöründe git durumunu, son commit'leri veya değişiklik özetini gösterir.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["status", "log", "diff"]},
+                "directory": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": ["action"],
+        },
+        git_ops,
     )
