@@ -1,0 +1,70 @@
+"""Göz penceresini ayrı süreç olarak başlatır; ana programı asla düşürmez."""
+
+import asyncio
+import logging
+import sys
+from pathlib import Path
+from typing import Any, Callable, Coroutine, Optional
+
+from state_machine import BridgeState
+
+logger = logging.getLogger(__name__)
+
+WINDOW_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
+
+
+class EyesProcess:
+    def __init__(self, on_click: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        self._on_click = on_click
+        self._proc: Optional[asyncio.subprocess.Process] = None
+        self._reader: Optional[asyncio.Task] = None
+        self._last_state: Optional[str] = None
+
+    async def start(self) -> None:
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(WINDOW_SCRIPT),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        except Exception as exc:
+            logger.warning("Göz penceresi başlatılamadı: %s", exc)
+            self._proc = None
+            return
+        self._reader = asyncio.create_task(self._read_clicks())
+
+    async def _read_clicks(self) -> None:
+        assert self._proc and self._proc.stdout
+        while True:
+            line = await self._proc.stdout.readline()
+            if not line:
+                logger.info("Göz penceresi kapandı.")
+                return
+            if line.strip() == b"CLICK":
+                try:
+                    await self._on_click()
+                except Exception:
+                    logger.exception("Göz penceresi tıklama işlemi başarısız")
+
+    def set_state(self, state: BridgeState) -> None:
+        name = state.value
+        if name == self._last_state:
+            return
+        self._last_state = name
+        if self._proc and self._proc.stdin and self._proc.returncode is None:
+            try:
+                self._proc.stdin.write((name + "\n").encode())
+            except Exception:
+                pass
+
+    async def stop(self) -> None:
+        if self._reader:
+            self._reader.cancel()
+        if self._proc and self._proc.returncode is None:
+            try:
+                self._proc.terminate()
+                await asyncio.wait_for(self._proc.wait(), timeout=1.0)
+            except Exception:
+                pass

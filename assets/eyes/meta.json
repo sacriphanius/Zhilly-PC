@@ -1,0 +1,72 @@
+{
+  "happy": {
+    "frames": 43,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "sad": {
+    "frames": 97,
+    "size": [
+      58,
+      80
+    ]
+  },
+  "angry": {
+    "frames": 51,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "confused": {
+    "frames": 78,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "cry": {
+    "frames": 44,
+    "size": [
+      58,
+      80
+    ]
+  },
+  "listen": {
+    "frames": 51,
+    "size": [
+      32,
+      15
+    ]
+  },
+  "neutral": {
+    "frames": 89,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "shocked": {
+    "frames": 35,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "sleep": {
+    "frames": 119,
+    "size": [
+      62,
+      80
+    ]
+  },
+  "winking": {
+    "frames": 15,
+    "size": [
+      62,
+      80
+    ]
+  }
+}

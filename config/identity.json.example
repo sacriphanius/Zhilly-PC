@@ -1,0 +1,10 @@
+{
+  "device_id": "aa:bb:cc:dd:ee:ff",
+  "client_id": "00000000-0000-4000-8000-000000000000",
+  "serial_number": "CARDPUTER-00000000",
+  "ota_url": "https://api.tenclass.net/xiaozhi/ota/",
+  "websocket_url": "",
+  "token": "",
+  "language": "tr-TR",
+  "user_agent": "m5stack-cardputer/1.0.0"
+}

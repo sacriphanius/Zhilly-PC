@@ -1,0 +1,156 @@
+"""Zhilly göz penceresi (bağımsız süreç).
+
+Firmware'deki (esp_emote_assets) göz animasyonlarını sağ alt köşede gösterir.
+- stdin : durum satırları (standby | active_listen | active_thinking | active_speaking)
+- stdout: pencereye fareyle tıklanınca "CLICK" satırı
+"""
+
+import base64
+import io
+import json
+import queue
+import sys
+import threading
+import tkinter as tk
+from pathlib import Path
+
+from PIL import Image
+
+POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
+ASSET_DIR = Path(__file__).resolve().parents[2] / "assets" / "eyes"
+
+# Firmware layout (320x240): göz sol-ortada x=10, ayna modu "auto" ile sağ göz yansıtılır.
+SCREEN_W = 190
+CANVAS_H = 120
+EYE_X = 16
+SCALE = 0.8
+FPS = 20
+
+STATE_ANIM = {
+    "standby": "sleep",
+    "active_listen": "neutral",
+    "active_thinking": "confused",
+    "active_speaking": "happy",
+}
+
+
+def _png_photo(img: Image.Image) -> tk.PhotoImage:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return tk.PhotoImage(data=base64.b64encode(buf.getvalue()))
+
+
+def _load_animation(name: str, with_listen_icon: bool) -> list[tk.PhotoImage]:
+    files = sorted((ASSET_DIR / name).glob("*.png"))
+    listen_files = sorted((ASSET_DIR / "listen").glob("*.png")) if with_listen_icon else []
+    out = []
+    out_w, out_h = int(SCREEN_W * SCALE), int(CANVAS_H * SCALE)
+    for i, f in enumerate(files):
+        eye = Image.open(f).convert("RGBA")
+        canvas = Image.new("RGBA", (SCREEN_W, CANVAS_H), (0, 0, 0, 255))
+        y = (CANVAS_H - eye.height) // 2 + 10
+        canvas.alpha_composite(eye, (EYE_X, y))
+        mirrored = eye.transpose(Image.FLIP_LEFT_RIGHT)
+        canvas.alpha_composite(mirrored, (SCREEN_W - EYE_X - eye.width, y))
+        if listen_files:
+            icon = Image.open(listen_files[i % len(listen_files)]).convert("RGBA")
+            canvas.alpha_composite(icon, ((SCREEN_W - icon.width) // 2, 4))
+        out.append(_png_photo(canvas.resize((out_w, out_h), Image.LANCZOS)))
+    return out
+
+
+def main() -> None:
+    root = tk.Tk()
+    root.title("Zhilly")
+    root.overrideredirect(True)
+    root.attributes("-topmost", True)
+    root.configure(bg="#000000")
+
+    w, h = int(SCREEN_W * SCALE), int(CANVAS_H * SCALE)
+    x = root.winfo_screenwidth() - w - 20
+    y = root.winfo_screenheight() - h - 60
+    try:
+        saved = json.loads(POS_FILE.read_text())
+        x = max(0, min(int(saved["x"]), root.winfo_screenwidth() - w))
+        y = max(0, min(int(saved["y"]), root.winfo_screenheight() - h))
+    except Exception:
+        pass
+    root.geometry(f"{w}x{h}+{x}+{y}")
+
+    label = tk.Label(root, bg="#000000", bd=0, highlightthickness=0)
+    label.pack(fill="both", expand=True)
+
+    animations = {
+        "standby": _load_animation(STATE_ANIM["standby"], False),
+        "active_listen": _load_animation(STATE_ANIM["active_listen"], True),
+        "active_thinking": _load_animation(STATE_ANIM["active_thinking"], False),
+        "active_speaking": _load_animation(STATE_ANIM["active_speaking"], False),
+    }
+
+    drag = {"sx": 0, "sy": 0, "wx": 0, "wy": 0, "moved": False}
+
+    def on_press(event: tk.Event) -> str:
+        drag.update(sx=event.x_root, sy=event.y_root, wx=root.winfo_x(), wy=root.winfo_y(), moved=False)
+        return "break"
+
+    def on_motion(event: tk.Event) -> str:
+        dx, dy = event.x_root - drag["sx"], event.y_root - drag["sy"]
+        if drag["moved"] or abs(dx) > 5 or abs(dy) > 5:
+            drag["moved"] = True
+            nx = max(0, min(drag["wx"] + dx, root.winfo_screenwidth() - w))
+            ny = max(0, min(drag["wy"] + dy, root.winfo_screenheight() - h))
+            root.geometry(f"{w}x{h}+{nx}+{ny}")
+        return "break"
+
+    def on_release(_event: tk.Event) -> str:
+        if drag["moved"]:
+            try:
+                POS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                POS_FILE.write_text(json.dumps({"x": root.winfo_x(), "y": root.winfo_y()}))
+            except Exception:
+                pass
+        else:
+            print("CLICK", flush=True)
+        return "break"
+
+    label.bind("<ButtonPress-1>", on_press)
+    label.bind("<B1-Motion>", on_motion)
+    label.bind("<ButtonRelease-1>", on_release)
+
+    cmds: "queue.Queue[str]" = queue.Queue()
+
+    def stdin_reader() -> None:
+        for line in sys.stdin:
+            cmds.put(line.strip())
+        cmds.put("__quit__")
+
+    threading.Thread(target=stdin_reader, daemon=True).start()
+
+    current = {"state": "standby", "idx": 0}
+
+    def tick() -> None:
+        try:
+            while True:
+                cmd = cmds.get_nowait()
+                if cmd == "__quit__":
+                    root.destroy()
+                    return
+                if cmd in animations and cmd != current["state"]:
+                    current["state"] = cmd
+                    current["idx"] = 0
+        except queue.Empty:
+            pass
+
+        frames = animations[current["state"]]
+        photo = frames[current["idx"] % len(frames)]
+        label.configure(image=photo)
+        label.image = photo
+        current["idx"] += 1
+        root.after(int(1000 / FPS), tick)
+
+    tick()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
