@@ -114,6 +114,20 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
         if action == "type_text" and target:
             if not shutil.which("xdotool"):
                 return "Hata: Genel pencereye yazı yazmak için 'xdotool' kurulu değil (sudo apt install xdotool)."
+            if shutil.which("qdbus"):
+                proc = await asyncio.create_subprocess_exec(
+                    "qdbus",
+                    "org.kde.klipper",
+                    "/klipper",
+                    "setClipboardContents",
+                    target,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                await proc.wait()
+                await asyncio.sleep(0.05)
+                await _run("xdotool key --clearmodifiers ctrl+v")
+                return f"Metin yapıştırıldı: {target}"
             await _run(f"xdotool type --delay 20 {shlex.quote(target)}")
             return f"Metin yazıldı: {target}"
         if action == "press_key" and target:
