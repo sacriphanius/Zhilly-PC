@@ -94,6 +94,30 @@ def register_web_tools(registry: McpRegistry) -> None:
         cleaned = html.unescape(re.sub(r"\s+", " ", cleaned)).strip()
         return cleaned[:max(500, min(max_chars, 5000))]
 
+    async def read_current_page(max_chars: int = 4000) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        await (await asyncio.create_subprocess_exec(
+            "xdotool", "key", "--clearmodifiers", "ctrl+l",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )).wait()
+        await asyncio.sleep(0.1)
+        await (await asyncio.create_subprocess_exec(
+            "xdotool", "key", "--clearmodifiers", "ctrl+c",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )).wait()
+        await asyncio.sleep(0.1)
+        proc = await asyncio.create_subprocess_exec(
+            "qdbus", "org.kde.klipper", "/klipper", "getClipboardContents",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        out, _ = await proc.communicate()
+        url = out.decode("utf-8", errors="replace").strip()
+        if url.startswith(("http://", "https://")):
+            text = await fetch_page_text(url, max_chars=max_chars)
+            return f"URL: {url}\n\nİçerik:\n{text}"
+        return "Aktif pencerede geçerli bir web URL'si alınamadı; ekran metni için read_screen kullanın."
+
     registry.register(
         "search_web_links",
         "Web (DuckDuckGo) veya YouTube araması yapıp numaralı başlık ve URL listesi döndürür; seçilen URL window_app(open_url) ile açılabilir.",
@@ -120,4 +144,15 @@ def register_web_tools(registry: McpRegistry) -> None:
             "required": ["url"],
         },
         fetch_page_text,
+    )
+    registry.register(
+        "read_current_page",
+        "Açık tarayıcı sekmesindeki URL'yi alıp sayfa içeriğini (herhangi bir dilde) tam metin olarak okur; çeviri ve özetleme için kullanılır.",
+        {
+            "type": "object",
+            "properties": {
+                "max_chars": {"type": "integer"},
+            },
+        },
+        read_current_page,
     )

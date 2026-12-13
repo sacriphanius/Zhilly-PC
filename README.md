@@ -52,6 +52,7 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
 - **Web & Rehber Okuma (`src/mcp/web_tools.py`):**
   - `search_web_links`: DuckDuckGo ve YouTube (`yt-dlp`) üzerinden numaralı başlık + URL listeleme.
   - `fetch_page_text`: Verilen URL'deki sayfa içeriğini okuyup özetlenmek üzere döndürme.
+  - `read_current_page`: Açık tarayıcı sekmesindeki siteyi (dil fark etmeksizin) alıp çeviri/özetleme için tam metnini döndürme.
 - **Notlar & Hatırlatıcı (`src/mcp/notes_tools.py`):**
   - `notes_ops`: `~/.config/xiaozhi-cardputer/notes.json` altında kalıcı not ekleme, listeleme ve silme.
   - `set_reminder`: Belirtilen dakika sonra masaüstü bildirimi ve terminal uyarısı.
