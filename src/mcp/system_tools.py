@@ -82,6 +82,58 @@ def register_system_tools(
         sm.request_sleep_after_tts()
         return "TTS tamamlanınca STANDBY durumuna geçilecek."
 
+    async def read_document(path: str, page_start: int = 1, page_end: int = 5, offset: int = 0) -> str:
+        target = guard.check_path(path)
+        if not target.is_file():
+            return f"Dosya bulunamadı: {target}"
+        if target.suffix.lower() == ".pdf":
+            if not shutil.which("pdftotext"):
+                return "Hata: 'pdftotext' bulunamadı."
+            proc = await asyncio.create_subprocess_exec(
+                "pdftotext",
+                "-f",
+                str(max(1, page_start)),
+                "-l",
+                str(max(page_start, page_end)),
+                "-layout",
+                str(target),
+                "-",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            out, err = await proc.communicate()
+            if proc.returncode != 0:
+                return f"PDF okunamadı: {err.decode('utf-8', errors='replace').strip()}"
+            text = out.decode("utf-8", errors="replace").strip()
+            return text[offset : offset + 4000] if text else "(PDF sayfasında metin bulunamadı)"
+
+        text = target.read_text(encoding="utf-8", errors="replace")
+        return text[offset : offset + 4000]
+
+    def find_docs(directory: str = "~", query: str = "", ext: str = "") -> str:
+        base = guard.check_path(directory)
+        if not base.is_dir():
+            return f"Dizin değil: {base}"
+        q_low = query.strip().lower()
+        ext_low = ext.strip().lower()
+        if ext_low and not ext_low.startswith("."):
+            ext_low = "." + ext_low
+
+        matches = []
+        for root, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__", "build")]
+            for fname in files:
+                if fname.startswith("."):
+                    continue
+                if ext_low and not fname.lower().endswith(ext_low):
+                    continue
+                if q_low and q_low not in fname.lower():
+                    continue
+                matches.append(str(Path(root) / fname))
+                if len(matches) >= 30:
+                    return json.dumps(matches, ensure_ascii=False)
+        return json.dumps(matches, ensure_ascii=False) if matches else "Eşleşen doküman bulunamadı."
+
     registry.register(
         "system_info",
         "Bilgisayarın CPU yükü, RAM ve disk durumunu döndürür.",
@@ -129,4 +181,32 @@ def register_system_tools(
         "Veda sonrası TTS bitince cihazı uyku (STANDBY) moduna alır.",
         {"type": "object", "properties": {}},
         enter_sleep,
+    )
+    registry.register(
+        "read_document",
+        "PDF (sayfa aralığıyla) veya metin/Markdown/kod dosyasını (offset ile) okuyup özetlenmek üzere döndürür.",
+        {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "page_start": {"type": "integer"},
+                "page_end": {"type": "integer"},
+                "offset": {"type": "integer"},
+            },
+            "required": ["path"],
+        },
+        read_document,
+    )
+    registry.register(
+        "find_docs",
+        "Belirtilen dizinde PDF, Markdown veya isimle eşleşen dokümanları arar.",
+        {
+            "type": "object",
+            "properties": {
+                "directory": {"type": "string"},
+                "query": {"type": "string"},
+                "ext": {"type": "string"},
+            },
+        },
+        find_docs,
     )

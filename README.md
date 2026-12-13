@@ -24,9 +24,11 @@ MX Linux (KDE Plasma) bilgisayarını **M5Stack Cardputer** kimliğiyle **XiaoZh
 - Basılı tutup sürükleyerek ekranda istenilen yere konumlandırılabilir (`~/.config/xiaozhi-cardputer/eyes_pos.json`); sağ tık menüsüyle **Dinle / Uyut** veya **Çıkış** yapılabilir.
 
 ### 4. MCP Araç Seti (Masaüstü & Sistem Kontrolü)
-- **Sistem & Dosya & Arka Plan İşleri (`src/mcp/system_tools.py`, `src/mcp/job_manager.py`):**
+- **Sistem, Dosya & Arka Plan İşleri (`src/mcp/system_tools.py`, `src/mcp/job_manager.py`):**
   - `system_info`: CPU yükü, RAM ve disk durumu.
   - `file_ops`: İzinli dizinlerde dosya listeleme ve okuma.
+  - `read_document`: PDF (`pdftotext` ile sayfa aralığıyla) ve metin/Markdown/kod dosyalarını (`offset` ile) okuyup özetleme.
+  - `find_docs`: Belirtilen dizinde uzantı (`.pdf`, `.md` vb.) veya isimle doküman arama.
   - `run_shell` & `job_status`: Kabuk komutu çalıştırma; uzun işlerde `background=true` ile sohbeti bloklamadan arka planda yürütme.
   - `enter_sleep`: Veda TTS'i bitince `STANDBY` durumuna geçme.
 - **Masaüstü, Pencere & Medya (`src/mcp/desktop_tools.py`):**
