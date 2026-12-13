@@ -1,6 +1,7 @@
 """Medya, pencere/uygulama ve oturum kontrolü MCP araçları."""
 
 import asyncio
+import os
 import shlex
 import shutil
 
@@ -31,6 +32,25 @@ async def _run(cmd: str) -> str:
     )
     out, _ = await proc.communicate()
     return (out or b"").decode("utf-8", errors="replace").strip()
+
+
+async def _find_target_window_id(target: str) -> str | None:
+    """Kendi terminal penceresini hariç tutarak eşleşen en son pencere ID'sini döndürür."""
+    own_wid = os.environ.get("WINDOWID", "").strip()
+    own_hex = hex(int(own_wid)) if own_wid.isdigit() else ""
+    win_list = await _run("wmctrl -l")
+    q_low = target.strip().lower()
+    candidates = []
+    for line in win_list.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) < 4:
+            continue
+        wid, _, _, title = parts
+        if own_hex and int(wid, 16) == int(own_hex, 16):
+            continue
+        if q_low in title.lower():
+            candidates.append(wid)
+    return candidates[-1] if candidates else None
 
 
 def register_desktop_tools(registry: McpRegistry) -> None:
@@ -67,10 +87,17 @@ def register_desktop_tools(registry: McpRegistry) -> None:
         if action == "list_windows":
             return await _run("wmctrl -l")
         if action == "focus_window" and target:
+            wid = await _find_target_window_id(target)
+            if wid:
+                await _run(f"wmctrl -i -a {shlex.quote(wid)}")
+                return f"Pencere odaklandı: {target}"
             await _run(f"wmctrl -a {shlex.quote(target)}")
             return f"Pencere odaklandı: {target}"
         if action == "close_window" and target:
-            await _run(f"wmctrl -c {shlex.quote(target)}")
+            wid = await _find_target_window_id(target)
+            if not wid:
+                return f"Kapatılacak uygun '{target}' penceresi bulunamadı (kendi penceresi korundu)."
+            await _run(f"wmctrl -i -c {shlex.quote(wid)}")
             return f"Pencere kapatıldı: {target}"
         if action == "maximize_window":
             if target:
