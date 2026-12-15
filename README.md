@@ -2,7 +2,7 @@
   <img src="assets/zhilly-icon.png" alt="Zhilly PC — XiaoZhi AI Linux Voice Desktop Assistant" width="140" />
   <h1>Zhilly PC</h1>
   <p><strong>XiaoZhi AI Powered Linux Voice Desktop Assistant &amp; Blue Team Companion</strong></p>
-  <p><em>MX Linux (KDE Plasma) • M5Stack Cardputer Protocol • Opus Audio • MCP Desktop Automation • Offline Wake Word</em></p>
+  <p><em>Linux Desktop • M5Stack Cardputer Protocol • Opus Audio • MCP Automation • Offline Wake Word</em></p>
   <p>
     <a href="#english">English</a> •
     <a href="#türkçe">Türkçe</a>
@@ -14,7 +14,7 @@
 <a name="english"></a>
 ## English
 
-**Zhilly PC** is a lightweight, open-source Linux desktop voice assistant built on top of the **XiaoZhi AI** ecosystem (`api.tenclass.net/xiaozhi`). It connects an **MX Linux (KDE Plasma)** computer to XiaoZhi AI servers using the **M5Stack Cardputer** OTA/PIN identity and WebSocket Opus audio protocol, combining natural voice conversation with full **MCP (Model Context Protocol)** desktop automation, screen OCR & clicking, document reading, and defensive cybersecurity (Blue Team) tools.
+**Zhilly PC** is a lightweight, open-source voice desktop assistant that connects your Linux computer to **XiaoZhi AI** servers using the **M5Stack Cardputer** identity and WebSocket Opus audio protocol. It combines natural voice conversation with **MCP (Model Context Protocol)** desktop automation, screen OCR & clicking, document reading, and Blue Team security tools.
 
 ### Why Zhilly PC?
 - **Powered by XiaoZhi AI:** Uses XiaoZhi's cloud ASR, LLM (e.g., Qwen 3.6, DeepSeek V4), and TTS pipeline while keeping the Linux client lightweight (~40–160 MB RAM).
@@ -100,7 +100,7 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 <a name="türkçe"></a>
 ## Türkçe
 
-**Zhilly PC**, **XiaoZhi AI** (`api.tenclass.net/xiaozhi`) altyapısını kullanarak **MX Linux (KDE Plasma)** bilgisayarını **M5Stack Cardputer** kimliğiyle sesli bir masaüstü asistanına dönüştüren hafif ve açık kaynaklı bir köprüdür. Doğal Türkçe sesli sohbeti; **MCP (Model Context Protocol)** tabanlı masaüstü kontrolü, ekran okuma/tıklama, PDF/doküman özetleme ve **Blue Team (savunma)** araçlarıyla birleştirir.
+**Zhilly PC**, Linux bilgisayarını **XiaoZhi AI** sunucusuna **M5Stack Cardputer** kimliğiyle bağlayan hafif ve açık kaynaklı bir sesli masaüstü asistanıdır. Doğal Türkçe sesli sohbeti; **MCP (Model Context Protocol)** tabanlı masaüstü kontrolü, ekran okuma/tıklama, doküman özetleme ve **Blue Team (savunma)** araçlarıyla birleştirir.
 
 ### Neden Zhilly PC?
 - **XiaoZhi AI Gücü:** ASR, LLM (Qwen 3.6, DeepSeek V4 vb.) ve TTS yükünü XiaoZhi sunucusunda bırakır; istemci yalnızca ~40–160 MB RAM tüketir.
