@@ -4,6 +4,9 @@
   <p><strong>XiaoZhi AI Powered Linux Voice Desktop Assistant &amp; Blue Team Companion</strong></p>
   <p><em>Linux Voice Desktop Assistant • XiaoZhi AI • Opus Audio • MCP Automation • Offline Wake Word</em></p>
   <p>
+    <img src="https://komarev.com/ghpvc/?username=sacriphanius-Zhilly-PC&label=Total%20Visitors&color=0e75b6&style=flat-square" alt="Total Visitors" />
+  </p>
+  <p>
     <a href="#english">English</a> •
     <a href="#türkçe">Türkçe</a>
   </p>
