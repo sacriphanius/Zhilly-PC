@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "[1/5] Sistem paketleri kuruluyor..."
+if command -v apt >/dev/null 2>&1; then
+    sudo apt update
+    sudo apt install -y \
+        python3 python3-pip python3-tk python3-pil \
+        pipewire-bin libopus0 wmctrl xdotool scrot \
+        tesseract-ocr tesseract-ocr-tur libnotify-bin \
+        playerctl mpv poppler-utils lm-sensors curl unzip
+else
+    echo "Uyarı: apt bulunamadı; lütfen README.md içindeki sistem paketlerini manuel kurun."
+fi
+
+echo "[2/5] Python bağımlılıkları kuruluyor..."
+if python3 -m pip install --help 2>/dev/null | grep -q "break-system-packages"; then
+    python3 -m pip install --user --break-system-packages -r "$REPO_DIR/requirements.txt" vosk
+else
+    python3 -m pip install --user -r "$REPO_DIR/requirements.txt" vosk
+fi
+
+echo "[3/5] Vosk Türkçe uyandırma modeli kontrol ediliyor..."
+VOSK_DIR="$HOME/.cache/vosk"
+if [ ! -d "$VOSK_DIR/vosk-model-small-tr-0.3" ]; then
+    mkdir -p "$VOSK_DIR"
+    curl -L -o "$VOSK_DIR/model.zip" "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip"
+    unzip -q -o "$VOSK_DIR/model.zip" -d "$VOSK_DIR"
+    rm -f "$VOSK_DIR/model.zip"
+fi
+
+echo "[4/5] Global 'zilli' ve 'zilli-wake' komutları oluşturuluyor..."
+mkdir -p "$HOME/.local/bin"
+
+cat << EOF > "$HOME/.local/bin/zilli"
+#!/usr/bin/env bash
+exec python3 "$REPO_DIR/src/main.py" "\$@"
+EOF
+chmod +x "$HOME/.local/bin/zilli"
+
+cat << 'EOF' > "$HOME/.local/bin/zilli-wake"
+#!/usr/bin/env bash
+pkill -USR1 -f "zhilly-pc/src/main.py"
+EOF
+chmod +x "$HOME/.local/bin/zilli-wake"
+
+echo "[5/5] Uygulama menüsü kısayolu oluşturuluyor..."
+mkdir -p "$HOME/.local/share/applications"
+
+if command -v konsole >/dev/null 2>&1; then
+    EXEC_LINE="konsole -p TerminalColumns=72 -p TerminalRows=14 -e $HOME/.local/bin/zilli -w"
+    TERM_FLAG="false"
+else
+    EXEC_LINE="$HOME/.local/bin/zilli -w"
+    TERM_FLAG="true"
+fi
+
+cat << EOF > "$HOME/.local/share/applications/zhilly.desktop"
+[Desktop Entry]
+Type=Application
+Name=Zhilly Asistan
+Comment=XiaoZhi AI Linux Masaüstü Sesli Asistanı
+Exec=$EXEC_LINE
+Icon=$REPO_DIR/assets/zhilly-icon.png
+Terminal=$TERM_FLAG
+Categories=Utility;AudioVideo;
+EOF
+
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+
+if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    echo ""
+    echo "Not: ~/.local/bin PATH içinde değil. Eklemek için:"
+    echo '  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.bashrc && source ~/.bashrc'
+fi
+
+echo ""
+echo "Kurulum tamamlandı!"
+echo "Terminalden 'zilli' veya 'zilli -w' ile başlatabilir, ya da Uygulama Menüsünden 'Zhilly Asistan'ı açabilirsiniz."

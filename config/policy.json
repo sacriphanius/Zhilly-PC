@@ -1,6 +1,6 @@
 {
   "allowed_paths": [
-    "/home/sacriphanius"
+    "~"
   ],
   "blocked_commands": [
     "rm -rf",

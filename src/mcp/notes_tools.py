@@ -1,5 +1,3 @@
-"""Kalıcı notlar ve zamanlı hatırlatıcı MCP araçları."""
-
 import asyncio
 import json
 import time

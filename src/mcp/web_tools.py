@@ -1,5 +1,3 @@
-"""Web ve YouTube arama sonuçlarını başlık + URL olarak listeleyen MCP aracı."""
-
 import asyncio
 import html
 import json

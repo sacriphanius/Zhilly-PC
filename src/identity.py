@@ -1,5 +1,3 @@
-"""Kalıcı cihaz kimliği yönetimi (~/.config/xiaozhi-cardputer/identity.json)."""
-
 import json
 import random
 import uuid
@@ -12,7 +10,6 @@ DEFAULT_OTA_URL = "https://api.tenclass.net/xiaozhi/ota/"
 
 
 def _generate_mac() -> str:
-    """Yerel yönetimli (locally administered) rastgele MAC adresi üretir."""
     first_byte = (random.randint(0x00, 0xFF) & 0xFE) | 0x02
     rest = [random.randint(0x00, 0xFF) for _ in range(5)]
     return ":".join(f"{b:02x}" for b in [first_byte, *rest])
@@ -31,7 +28,6 @@ class DeviceIdentity:
 
     @classmethod
     def load_or_create(cls, path: Path = DEFAULT_IDENTITY_PATH) -> "DeviceIdentity":
-        """Kimlik dosyasını yükler; yoksa yeni Cardputer kimliği üretip kaydeder."""
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             return cls(**data)
@@ -46,7 +42,6 @@ class DeviceIdentity:
         return identity
 
     def save(self, path: Path = DEFAULT_IDENTITY_PATH) -> None:
-        """Kimliği diske yazar."""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n",

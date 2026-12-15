@@ -1,5 +1,3 @@
-"""XiaoZhi WebSocket istemcisi: hello el sıkışması ve çift yönlü Opus ses oturumu."""
-
 import asyncio
 import json
 import logging
@@ -66,7 +64,6 @@ async def _send_json(ws: Any, payload: dict[str, Any]) -> None:
 async def run_voice_session(
     identity: DeviceIdentity, show_eyes: bool = True, wake_word: bool = False
 ) -> None:
-    """WebSocket'e bağlanır, hello doğrulaması yapar ve sesli sohbet döngüsünü çalıştırır."""
     if not identity.websocket_url:
         raise ValueError("websocket_url boş; önce OTA adımını tamamlayın.")
 
@@ -118,7 +115,6 @@ async def run_voice_session(
             await enter_queue.put(1)
 
     async def _wait_for_wake() -> None:
-        """Bağlantı yokken: Enter/tıklama/uyandırma kelimesini bekler, mikrofonu boşaltır."""
         sm.enter_standby("uyku (bağlantısız)")
         if wake_detector is not None:
             wake_detector.reset()

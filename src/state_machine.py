@@ -1,5 +1,3 @@
-"""XiaoZhi sesli oturum durum makinesi (STANDBY / ACTIVE_LISTEN / ACTIVE_SPEAKING)."""
-
 import enum
 import logging
 import time
@@ -15,7 +13,6 @@ class BridgeState(enum.Enum):
 
 
 class StateMachine:
-    """Uyku, dinleme, düşünme ve konuşma geçişlerini yönetir."""
 
     def __init__(
         self,

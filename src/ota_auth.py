@@ -1,5 +1,3 @@
-"""XiaoZhi OTA ve terminal PIN aktivasyon istemcisi."""
-
 import asyncio
 import logging
 from pathlib import Path
@@ -48,7 +46,6 @@ async def check_ota_and_activate(
     identity_path: Path = DEFAULT_IDENTITY_PATH,
     poll_interval: float = 5.0,
 ) -> DeviceIdentity:
-    """OTA sunucusuna bağlanır; aktivasyon gerekiyorsa PIN basıp onay bekler."""
     headers = _build_headers(identity)
     payload = _build_system_info(identity)
 

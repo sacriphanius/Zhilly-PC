@@ -1,5 +1,3 @@
-"""Sistem bilgisi, dosya işlemleri, shell ve uyku MCP araçları."""
-
 import asyncio
 import json
 import os

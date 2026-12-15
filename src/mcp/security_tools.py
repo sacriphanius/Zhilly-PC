@@ -1,5 +1,3 @@
-"""Savunma amaçlı URL ön analizi (url_safety) ve dosya güvenlik kontrolü (file_safety) MCP araçları."""
-
 import asyncio
 import hashlib
 import json

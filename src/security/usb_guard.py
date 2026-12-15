@@ -1,5 +1,3 @@
-"""Yeni USB aygıtı takıldığında proaktif uyarı veren gözlemci."""
-
 import asyncio
 import logging
 import shutil
@@ -22,7 +20,6 @@ async def watch_usb_devices(
     on_new_device: Callable[[str], Coroutine[Any, Any, None]],
     interval: float = 3.0,
 ) -> None:
-    """lsusb listesini izler; yeni USB cihazı takılınca on_new_device çağırır."""
     if not shutil.which("lsusb"):
         logger.warning("'lsusb' bulunamadı; USB gözlemcisi devre dışı.")
         return

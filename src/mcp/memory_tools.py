@@ -1,5 +1,3 @@
-"""Kalıcı kişisel hafıza MCP aracı (~/.config/xiaozhi-cardputer/memory.json)."""
-
 import json
 import time
 from pathlib import Path

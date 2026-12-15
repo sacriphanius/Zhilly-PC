@@ -1,10 +1,3 @@
-"""Zhilly firmware EAF (Emote Animation Format) dosyalarını PNG karelerine çevirir.
-
-Kaynak: managed_components/espressif2022__esp_emote_gfx/src/lib/eaf/gfx_eaf_dec.c
-Kullanım:
-    python3 tools/eaf_decode.py <emoji_klasörü> <çıktı_klasörü>
-"""
-
 import json
 import struct
 import sys
@@ -41,7 +34,7 @@ def decode_huffman(data: bytes, out_size: int) -> bytes:
         codes[(code_len, code)] = symbol
 
     if not encoded:
-        # Tek renkli blok: sözlükte tek sembol vardır.
+                                                      
         symbol = next(iter(codes.values())) if codes else 0
         return bytes([symbol]) * out_size
 
@@ -111,11 +104,10 @@ def decode_block(block: bytes, width: int, block_height: int) -> bytes:
 
 
 class SkipFrame(Exception):
-    """_C bayrak karesi: firmware bu karede önceki görüntüyü ekranda bırakır."""
+    pass
 
 
 def decode_frame(frame: bytes) -> Image.Image:
-    """Tek bir EAF karesini (ilk 2 bayt 0x5A5A magic) RGBA görüntüye çevirir."""
     d = frame[2:]
     if d[:2] == b"_C":
         raise SkipFrame()

@@ -1,5 +1,3 @@
-"""Arka plan görev yöneticisi (uzun süren işlemler için)."""
-
 import asyncio
 import time
 import uuid
@@ -18,7 +16,6 @@ class JobInfo:
 
 
 class JobManager:
-    """Sohbeti bloklamadan arka plan komutları çalıştırır."""
 
     def __init__(
         self,

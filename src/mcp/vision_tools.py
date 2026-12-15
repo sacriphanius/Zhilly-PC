@@ -1,5 +1,3 @@
-"""Ekran görüntüsü, webcam yakalama, OCR okuma ve metne tıklama MCP araçları."""
-
 import asyncio
 import base64
 import csv
@@ -48,7 +46,7 @@ async def _ocr_words(img_path: Path) -> list[dict]:
         "tsv",
     )
     if rc != 0 or not out:
-        # Türkçe dil paketi yoksa yalnızca eng ile dene
+
         rc, out = await _run_exec("tesseract", str(img_path), "stdout", "--psm", "11", "tsv")
         if rc != 0 or not out:
             return []
@@ -152,7 +150,7 @@ def register_vision_tools(registry: McpRegistry) -> None:
             q_low = query.strip().lower()
             matches = [w for w in words if q_low in w["text"].lower()]
             if not matches:
-                # Satır bazında eşleştirme dene
+
                 lines: dict[tuple, list[dict]] = {}
                 for w in words:
                     lines.setdefault(w["line"], []).append(w)

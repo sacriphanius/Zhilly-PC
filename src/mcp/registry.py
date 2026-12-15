@@ -1,5 +1,3 @@
-"""XiaoZhi MCP JSON-RPC 2.0 kayıt ve yönlendirme katmanı."""
-
 import inspect
 import logging
 from dataclasses import dataclass
@@ -17,7 +15,6 @@ class McpTool:
 
 
 class McpRegistry:
-    """MCP araçlarını kaydeder ve sunucudan gelen JSON-RPC çağrılarını yürütür."""
 
     def __init__(self) -> None:
         self._tools: Dict[str, McpTool] = {}

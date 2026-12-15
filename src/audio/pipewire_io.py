@@ -1,5 +1,3 @@
-"""PipeWire (pw-cat) üzerinden mikrofon yakalama ve TTS oynatma."""
-
 import asyncio
 import logging
 from typing import Optional
@@ -10,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 class PipeWireAudio:
-    """16 kHz mono mikrofon yakalama ve 24 kHz mono TTS oynatma."""
+
 
     def __init__(
         self,
@@ -74,7 +72,6 @@ class PipeWireAudio:
             await self._play_proc.stdin.drain()
 
     async def play_wake_chime(self) -> None:
-        """Uyandırma anında kısa, yumuşak bir iki notalı sesli geri bildirim çalar."""
         sr = self.playback_rate
         t1 = np.linspace(0, 0.08, int(sr * 0.08), endpoint=False)
         t2 = np.linspace(0, 0.10, int(sr * 0.10), endpoint=False)
@@ -87,7 +84,6 @@ class PipeWireAudio:
         await self.write_playback(pcm)
 
     async def flush_playback(self) -> None:
-        """Barge-in durumunda aktif oynatma kuyruğunu anında temizler."""
         if self._play_proc is not None and self._play_proc.returncode is None:
             self._play_proc.terminate()
             try:

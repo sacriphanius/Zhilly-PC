@@ -1,5 +1,3 @@
-"""3 seviyeli komut ve dosya erişim güvenlik katmanı."""
-
 import json
 import logging
 from pathlib import Path
@@ -10,7 +8,6 @@ DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "policy.j
 
 
 class SecurityGuard:
-    """Seviye 1 (salt-okunur), Seviye 2 (orta risk/loglu), Seviye 3 (yıkıcı/engelli)."""
 
     def __init__(self, policy_path: Path = DEFAULT_POLICY_PATH) -> None:
         if policy_path.exists():

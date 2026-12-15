@@ -1,5 +1,3 @@
-"""XiaoZhi Linux Cardputer Köprüsü — Giriş Noktası."""
-
 import argparse
 import asyncio
 import logging

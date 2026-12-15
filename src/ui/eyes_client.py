@@ -1,5 +1,3 @@
-"""Göz penceresini ayrı süreç olarak başlatır; ana programı asla düşürmez."""
-
 import asyncio
 import logging
 import sys

@@ -74,19 +74,25 @@
 
 ---
 
-### Installation & Usage (Linux)
+### Step-by-Step Setup & Usage (Linux)
 
+**Step 1 — Quick automated install (recommended):**
 ```bash
-# System dependencies (MX Linux / Debian / KDE)
-sudo apt install pipewire-bin libopus0 wmctrl xdotool scrot tesseract-ocr tesseract-ocr-tur libnotify-bin playerctl mpv poppler-utils lm-sensors
-
-# Python dependencies
-pip install -r requirements.txt
-# Optional offline wake word (-w):
-python3 -m pip install --user vosk
+git clone <repo-url> && cd zhilly-pc
+./install.sh
 ```
+*(This installs system & Python dependencies, downloads the offline Vosk model, creates the `zilli` / `zilli-wake` commands, and adds **Zhilly Asistan** to your application menu.)*
 
-Run from anywhere (via `~/.local/bin/zilli`):
+**Step 2 — First run & XiaoZhi AI server pairing:**
+1. Start Zhilly:
+   ```bash
+   python3 src/main.py
+   ```
+2. Zhilly connects to the XiaoZhi AI server (`https://api.tenclass.net/xiaozhi/ota/`) and prints a **6-digit activation PIN** in your terminal.
+3. Open **[https://xiaozhi.me](https://xiaozhi.me)** in your browser, sign in, select your agent (**Agents → Add Device**), and enter the 6-digit PIN. *(Recommended: enable MCP and use `Qwen 3.6` or `DeepSeek V4` for reliable desktop tool calling.)*
+4. Once approved, Zhilly saves its persistent identity and token to `~/.config/xiaozhi-cardputer/identity.json` — you won't need to pair again.
+
+**Step 3 — Usage modes:**
 ```bash
 zilli          # Eye widget enabled, wake with Enter / click
 zilli -w       # Eye widget + offline "zilli" voice wake word
@@ -146,16 +152,25 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 
 ---
 
-### Kurulum ve Kullanım
+### Adım Adım Kurulum ve Kullanım
 
+**1. Adım — Tek komutla otomatik kurulum (önerilen):**
 ```bash
-sudo apt install pipewire-bin libopus0 wmctrl xdotool scrot tesseract-ocr tesseract-ocr-tur libnotify-bin playerctl mpv poppler-utils lm-sensors
-pip install -r requirements.txt
-# İsteğe bağlı sesle uyandırma (-w) için:
-python3 -m pip install --user vosk
+git clone <repo-url> && cd zhilly-pc
+./install.sh
 ```
+*(Sistem ve Python bağımlılıklarını kurar, çevrimdışı Vosk modelini indirir, `zilli` / `zilli-wake` komutlarını ve uygulama menüsüne **Zhilly Asistan** kısayolunu ekler.)*
 
-Herhangi bir dizinden çalıştırma:
+**2. Adım — İlk çalıştırma ve XiaoZhi AI sunucu eşleştirmesi:**
+1. Zhilly'yi başlatın:
+   ```bash
+   python3 src/main.py
+   ```
+2. Zhilly, XiaoZhi AI sunucusuna (`https://api.tenclass.net/xiaozhi/ota/`) bağlanır ve terminalde **6 haneli aktivasyon PIN kodunu** gösterir.
+3. Tarayıcıdan **[https://xiaozhi.me](https://xiaozhi.me)** adresine gidin, giriş yapın, ajanınızı seçip **Add Device** bölümüne terminaldeki 6 haneli PIN kodunu girin. *(Öneri: Masaüstü araçlarının en kararlı çalışması için konsolda MCP'yi aktif edip `Qwen 3.6` veya `DeepSeek V4` seçin.)*
+4. Onaylandığında kimlik ve token `~/.config/xiaozhi-cardputer/identity.json` dosyasına kalıcı olarak kaydedilir; sonraki açılışlarda tekrar PIN gerekmez.
+
+**3. Adım — Çalıştırma seçenekleri:**
 ```bash
 zilli          # Göz penceresi açık, Enter / tıklama ile uyandırma
 zilli -w       # Göz penceresi açık + "zilli" sesli uyandırma

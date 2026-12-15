@@ -1,5 +1,3 @@
-"""libopus.so.0 üzerinden hafif Opus encoder/decoder sarıcısı."""
-
 import ctypes
 
 _lib = ctypes.CDLL("libopus.so.0")
@@ -42,7 +40,7 @@ _lib.opus_decode.restype = ctypes.c_int
 
 
 class OpusCodec:
-    """16 kHz encode / 24 kHz decode (mono, 60 ms frame) Opus kodek."""
+
 
     def __init__(
         self,

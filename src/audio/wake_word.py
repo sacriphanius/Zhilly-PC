@@ -1,5 +1,3 @@
-"""Vosk tabanlı çevrimdışı uyandırma kelimesi ("zilli") ve RMS VAD."""
-
 import json
 import logging
 import re
@@ -11,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3"
 
-# Küçük Türkçe modelde "zilli" kelimesi sözlükte yok; en yakın çıktıları tetikleyici sayıyoruz.
+
 WAKE_TOKENS = {
     "zilli", "zili", "zil", "zilin", "zeli", "zelli", "şili", "şilli",
     "sili", "silli", "cili", "jili", "cilli", "zilla", "zile",
@@ -19,7 +17,6 @@ WAKE_TOKENS = {
 
 
 def compute_rms(pcm_bytes: bytes) -> float:
-    """16-bit PCM çerçevesinin RMS enerjisini döndürür."""
     if not pcm_bytes:
         return 0.0
     samples = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32)
@@ -27,7 +24,6 @@ def compute_rms(pcm_bytes: bytes) -> float:
 
 
 class WakeWordDetector:
-    """STANDBY modunda mikrofonu dinleyip 'zilli' benzeri kelimeleri algılar."""
 
     def __init__(self, sample_rate: int = 16000, model_path: Path = DEFAULT_VOSK_MODEL) -> None:
         self.enabled = False

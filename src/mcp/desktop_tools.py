@@ -1,5 +1,3 @@
-"""Medya, pencere/uygulama ve oturum kontrolü MCP araçları."""
-
 import asyncio
 import os
 import shlex
@@ -38,7 +36,6 @@ async def _run(cmd: str) -> str:
 
 
 async def _find_target_window_id(target: str) -> str | None:
-    """Kendi terminal penceresini hariç tutarak eşleşen en son pencere ID'sini döndürür."""
     own_wid = os.environ.get("WINDOWID", "").strip()
     own_hex = hex(int(own_wid)) if own_wid.isdigit() else ""
     win_list = await _run("wmctrl -l")

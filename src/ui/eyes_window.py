@@ -1,10 +1,3 @@
-"""Zhilly göz penceresi (bağımsız süreç).
-
-Firmware'deki (esp_emote_assets) göz animasyonlarını sağ alt köşede gösterir.
-- stdin : durum satırları (standby | active_listen | active_thinking | active_speaking)
-- stdout: pencereye fareyle tıklanınca "CLICK" satırı
-"""
-
 import base64
 import io
 import json
@@ -19,7 +12,7 @@ from PIL import Image
 POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
 ASSET_DIR = Path(__file__).resolve().parents[2] / "assets" / "eyes"
 
-# Firmware layout (320x240): göz sol-ortada x=10, ayna modu "auto" ile sağ göz yansıtılır.
+
 SCREEN_W = 190
 CANVAS_H = 120
 EYE_X = 16
