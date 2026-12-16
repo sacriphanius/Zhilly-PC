@@ -97,7 +97,7 @@ async def run_voice_session(
     register_memory_tools(mcp_registry)
     register_notes_tools(mcp_registry)
     register_security_tools(mcp_registry, guard)
-    register_vision_tools(mcp_registry)
+    register_vision_tools(mcp_registry, guard)
     register_web_tools(mcp_registry)
 
     wake_detector = WakeWordDetector(sample_rate=16000) if wake_word else None

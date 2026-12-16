@@ -14,11 +14,16 @@ class SecurityGuard:
             data = json.loads(policy_path.read_text(encoding="utf-8"))
         else:
             data = {"allowed_paths": [str(Path.home())], "blocked_commands": []}
-        self.allowed_paths = [Path(p).resolve() for p in data.get("allowed_paths", [])]
+        self.allowed_paths = [Path(p).expanduser().resolve() for p in data.get("allowed_paths", [])]
         self.blocked_commands = [c.lower() for c in data.get("blocked_commands", [])]
 
     def check_path(self, target: str) -> Path:
-        resolved = Path(target).expanduser().resolve()
+        p = Path(target).expanduser()
+        if not p.is_absolute():
+            home_cand = (Path.home() / p).resolve()
+            if home_cand.exists():
+                p = home_cand
+        resolved = p.resolve()
         if any(resolved == base or base in resolved.parents for base in self.allowed_paths):
             return resolved
         raise PermissionError(f"Erişim reddedildi (izinli dizin dışı): {resolved}")

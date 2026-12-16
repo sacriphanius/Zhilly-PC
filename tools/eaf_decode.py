@@ -34,7 +34,7 @@ def decode_huffman(data: bytes, out_size: int) -> bytes:
         codes[(code_len, code)] = symbol
 
     if not encoded:
-                                                      
+
         symbol = next(iter(codes.values())) if codes else 0
         return bytes([symbol]) * out_size
 

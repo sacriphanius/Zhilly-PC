@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from mcp.registry import McpRegistry
+from security.guard import SecurityGuard
 
 
 async def _run_exec(*args: str) -> tuple[int, bytes]:
@@ -69,7 +70,74 @@ async def _ocr_words(img_path: Path) -> list[dict]:
     return words
 
 
-def register_vision_tools(registry: McpRegistry) -> None:
+def _extract_edge_strokes(img_path: Path, max_dim: int = 160) -> tuple[list[list[tuple[int, int]]], int, int]:
+    from PIL import Image, ImageFilter
+
+    img = Image.open(img_path).convert("L")
+    img.thumbnail((max_dim, max_dim))
+    w, h = img.size
+    raw_pix = img.load()
+    dark_pts = {(x, y) for y in range(1, h - 1) for x in range(1, w - 1) if raw_pix[x, y] < 160}
+    ratio = len(dark_pts) / max(1, w * h)
+
+    if 0.005 <= ratio <= 0.40:
+        pts = dark_pts
+    else:
+        edges = img.filter(ImageFilter.FIND_EDGES)
+        pix = edges.load()
+        pts = {(x, y) for y in range(1, h - 1) for x in range(1, w - 1) if pix[x, y] > 50}
+
+    strokes: list[list[tuple[int, int]]] = []
+    neighbors = ((-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1))
+    while pts and len(strokes) < 280:
+        cur = pts.pop()
+        stroke = [cur]
+        while True:
+            nxt = None
+            for dx, dy in neighbors:
+                cand = (cur[0] + dx, cur[1] + dy)
+                if cand in pts:
+                    nxt = cand
+                    break
+            if nxt is None:
+                break
+            pts.remove(nxt)
+            stroke.append(nxt)
+            cur = nxt
+        if len(stroke) >= 4:
+            sampled = stroke[::3]
+            if sampled[-1] != stroke[-1]:
+                sampled.append(stroke[-1])
+            strokes.append(sampled)
+    return strokes, w, h
+
+
+async def _replay_strokes(strokes: list[list[tuple[int, int]]], step_delay: float = 0.006) -> None:
+    cmds: list[str] = []
+    for stroke in strokes:
+        if len(stroke) < 2:
+            continue
+        sx, sy = stroke[0]
+        cmds.append(f"mousemove {sx} {sy}")
+        cmds.append("sleep 0.015")
+        cmds.append("mousedown 1")
+        cmds.append("sleep 0.015")
+        for px, py in stroke[1:]:
+            cmds.append(f"mousemove {px} {py}")
+            cmds.append(f"sleep {step_delay}")
+        cmds.append("mouseup 1")
+        cmds.append("sleep 0.015")
+
+    proc = await asyncio.create_subprocess_exec(
+        "xdotool", "-",
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.communicate(("\n".join(cmds) + "\n").encode("utf-8"))
+
+
+def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = None) -> None:
     async def capture_screen(mode: str = "fullscreen") -> str:
         win_title = ""
         if shutil.which("xdotool"):
@@ -177,6 +245,52 @@ def register_vision_tools(registry: McpRegistry) -> None:
         finally:
             out_path.unlink(missing_ok=True)
 
+    async def drag_mouse(x1: int, y1: int, x2: int, y2: int) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        await _run_exec(
+            "xdotool", "mousemove", str(x1), str(y1),
+            "mousedown", "1", "mousemove", str(x2), str(y2), "mouseup", "1",
+        )
+        return f"Fare sürüklendi: ({x1},{y1}) -> ({x2},{y2})"
+
+    async def draw_sketch(image_path: str, scale: float = 0.45) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        target = guard.check_path(image_path) if guard else Path(image_path).expanduser().resolve()
+        if not target.is_file():
+            return f"Görsel dosyası bulunamadı: {target}"
+        strokes, iw, ih = _extract_edge_strokes(target)
+        if not strokes:
+            return "Görselde çizilecek belirgin kenar/kontur bulunamadı."
+
+        _, geo = await _run_exec("xdotool", "getdisplaygeometry")
+        parts = geo.decode("utf-8", errors="replace").split()
+        sw, sh = (int(parts[0]), int(parts[1])) if len(parts) == 2 else (1920, 1080)
+        factor = min((sw * scale) / max(1, iw), (sh * scale) / max(1, ih))
+        ox = int((sw - iw * factor) / 2)
+        oy = int((sh - ih * factor) / 2)
+
+        screen_strokes = [
+            [(ox + int(px * factor), oy + int(py * factor)) for px, py in stroke]
+            for stroke in strokes
+        ]
+        await _replay_strokes(screen_strokes, step_delay=0.006)
+        return f"Eskiz tuvalde çizildi ({len(screen_strokes)} fırça darbesi)."
+
+    async def draw_path(paths: list[list[list[int]]]) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        screen_strokes = [
+            [(int(pt[0]), int(pt[1])) for pt in path if len(pt) >= 2]
+            for path in paths
+        ]
+        screen_strokes = [s for s in screen_strokes if len(s) >= 2]
+        if not screen_strokes:
+            return "Çizilecek geçerli koordinat yolu bulunamadı."
+        await _replay_strokes(screen_strokes, step_delay=0.008)
+        return f"Şekil tuvalde çizildi ({len(screen_strokes)} yol)."
+
     registry.register(
         "capture_screen",
         "Tam ekran veya aktif pencerenin tek kare görüntüsünü alır.",
@@ -214,4 +328,50 @@ def register_vision_tools(registry: McpRegistry) -> None:
             "required": ["query"],
         },
         click_text,
+    )
+    registry.register(
+        "drag_mouse",
+        "Fareyi (x1, y1) noktasından (x2, y2) noktasına basılı tutarak sürükler.",
+        {
+            "type": "object",
+            "properties": {
+                "x1": {"type": "integer"},
+                "y1": {"type": "integer"},
+                "x2": {"type": "integer"},
+                "y2": {"type": "integer"},
+            },
+            "required": ["x1", "y1", "x2", "y2"],
+        },
+        drag_mouse,
+    )
+    registry.register(
+        "draw_sketch",
+        "Verilen görselin kenarlarını/konturlarını çıkarıp Krita gibi aktif çizim tuvalinde fareyi sürükleyerek eskiz olarak çizer.",
+        {
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string"},
+                "scale": {"type": "number"},
+            },
+            "required": ["image_path"],
+        },
+        draw_sketch,
+    )
+    registry.register(
+        "draw_path",
+        "Verilen koordinat yollarını ([[[x1,y1],[x2,y2],...]]) aktif çizim tuvalinde fareyle çizer (daire, üçgen, yıldız, serbest şekiller için).",
+        {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {"type": "array", "items": {"type": "integer"}},
+                    },
+                },
+            },
+            "required": ["paths"],
+        },
+        draw_path,
     )

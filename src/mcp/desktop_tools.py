@@ -108,6 +108,31 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
         if action == "minimize_window":
             await _run("xdotool getactivewindow windowminimize")
             return "Aktif pencere simge durumuna küçültüldü."
+        if action == "move_window" and target:
+            if "|" in target:
+                win_q, pos = [p.strip() for p in target.split("|", 1)]
+            else:
+                win_q, pos = "", target.strip()
+            wid = await _find_target_window_id(win_q) if win_q else ":ACTIVE:"
+            if win_q and not wid:
+                return f"Pencere bulunamadı: {win_q}"
+            geo = await _run("xdotool getdisplaygeometry")
+            parts = geo.split()
+            sw, sh = (int(parts[0]), int(parts[1])) if len(parts) == 2 else (1920, 1080)
+            pos_low = pos.lower()
+            if pos_low == "left":
+                geom = f"0,0,0,{sw // 2},{sh - 40}"
+            elif pos_low == "right":
+                geom = f"0,{sw // 2},0,{sw // 2},{sh - 40}"
+            elif pos_low == "center":
+                w, h = int(sw * 0.65), int(sh * 0.7)
+                geom = f"0,{(sw - w) // 2},{(sh - h) // 2},{w},{h}"
+            else:
+                geom = f"0,{pos}"
+            flag = f"-i -r {shlex.quote(wid)}" if wid != ":ACTIVE:" else "-r :ACTIVE:"
+            await _run(f"wmctrl {flag} -b remove,maximized_vert,maximized_horz")
+            await _run(f"wmctrl {flag} -e {geom}")
+            return f"Pencere konumlandırıldı: {target}"
         if action == "type_text" and target:
             if not shutil.which("xdotool"):
                 return "Hata: Genel pencereye yazı yazmak için 'xdotool' kurulu değil (sudo apt install xdotool)."
@@ -278,7 +303,7 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
     )
     registry.register(
         "window_app",
-        "Masaüstünde uygulama/URL açar, pencereleri listeler/odaklar ve açık Konsole terminaline komut yazar.",
+        "Masaüstünde uygulama/URL açar, pencereleri listeler/odaklar/konumlandırır (move_window için target='pencere|left|right|center' veya 'x,y,w,h') ve açık Konsole terminaline komut yazar.",
         {
             "type": "object",
             "properties": {
@@ -292,6 +317,7 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
                         "close_window",
                         "maximize_window",
                         "minimize_window",
+                        "move_window",
                         "type_text",
                         "press_key",
                         "scroll_down",
