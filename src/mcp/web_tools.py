@@ -116,6 +116,49 @@ def register_web_tools(registry: McpRegistry) -> None:
             return f"URL: {url}\n\nİçerik:\n{text}"
         return "Aktif pencerede geçerli bir web URL'si alınamadı; ekran metni için read_screen kullanın."
 
+    async def rate_lookup(amount: float = 1.0, base: str = "USD", target: str = "TRY") -> str:
+        b = base.strip().upper()
+        t = target.strip().upper()
+        crypto_map = {
+            "BTC": "bitcoin",
+            "ETH": "ethereum",
+            "SOL": "solana",
+            "BNB": "binancecoin",
+            "XRP": "ripple",
+            "DOGE": "dogecoin",
+            "AVAX": "avalanche-2",
+            "TON": "the-open-network",
+        }
+        async with aiohttp.ClientSession(headers={"User-Agent": "Zhilly/1.0"}) as session:
+            if b in crypto_map:
+                cid = crypto_map[b]
+                vs = t.lower()
+                url = f"https://api.coingecko.com/api/v3/simple/price?ids={cid}&vs_currencies={vs},usd"
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=8)) as resp:
+                    if resp.status != 200:
+                        return f"Kripto verisi alınamadı (HTTP {resp.status})."
+                    data = await resp.json()
+                price = data.get(cid, {}).get(vs)
+                if price is None:
+                    return f"{b} için {t} fiyatı bulunamadı."
+                return json.dumps(
+                    {"amount": amount, "base": b, "target": t, "unit_price": price, "total": round(amount * price, 4)},
+                    ensure_ascii=False,
+                )
+
+            url = f"https://open.er-api.com/v6/latest/{urllib.parse.quote(b)}"
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=8)) as resp:
+                if resp.status != 200:
+                    return f"Döviz verisi alınamadı (HTTP {resp.status})."
+                data = await resp.json()
+            rate = (data.get("rates") or {}).get(t)
+            if rate is None:
+                return f"{b} -> {t} kuru bulunamadı."
+            return json.dumps(
+                {"amount": amount, "base": b, "target": t, "rate": rate, "total": round(amount * rate, 2)},
+                ensure_ascii=False,
+            )
+
     registry.register(
         "search_web_links",
         "Web (DuckDuckGo) veya YouTube araması yapıp numaralı başlık ve URL listesi döndürür; seçilen URL window_app(open_url) ile açılabilir.",
@@ -153,4 +196,18 @@ def register_web_tools(registry: McpRegistry) -> None:
             },
         },
         read_current_page,
+    )
+    registry.register(
+        "rate_lookup",
+        "Anlık döviz (USD, EUR, GBP -> TRY vb.) ve kripto (BTC, ETH, SOL vb.) kur/fiyat çevirisi yapar.",
+        {
+            "type": "object",
+            "properties": {
+                "amount": {"type": "number"},
+                "base": {"type": "string"},
+                "target": {"type": "string"},
+            },
+            "required": ["base"],
+        },
+        rate_lookup,
     )

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=zhilly_bridge
+X-Python-2-Compatible=false
+Name=Zhilly Bridge
+Comment=Zhilly PC sesli asistanı için Krita kontrol köprüsü

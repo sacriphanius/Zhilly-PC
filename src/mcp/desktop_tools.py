@@ -285,6 +285,37 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
             return "Oyun modu: medya durduruldu."
         return f"Bilinmeyen mod: {scene}"
 
+    async def ambient_audio(action: str, preset_or_url: str = "rain") -> str:
+        if action == "stop":
+            await _run("pkill -f 'mpv --no-video --loop-playlist=inf'")
+            return "Ortam sesi durduruldu."
+        if action == "play":
+            if not shutil.which("mpv"):
+                return "Hata: 'mpv' kurulu değil (sudo apt install mpv)."
+            presets = {
+                "rain": "ytdl://ytsearch1:rain ambient sound no talking",
+                "fireplace": "ytdl://ytsearch1:fireplace crackling ambient sound",
+                "forest": "ytdl://ytsearch1:forest birds nature ambient sound",
+                "lofi": "ytdl://ytsearch1:lofi hip hop chill beats",
+                "cafe": "ytdl://ytsearch1:coffee shop ambient noise",
+            }
+            target = (
+                preset_or_url
+                if preset_or_url.startswith("http")
+                else presets.get(preset_or_url.strip().lower(), f"ytdl://ytsearch1:{preset_or_url} ambient")
+            )
+            await asyncio.create_subprocess_exec(
+                "mpv",
+                "--no-video",
+                "--loop-playlist=inf",
+                target,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return f"Ortam sesi başlatıldı: {preset_or_url}"
+        return f"Desteklenmeyen ambient_audio eylemi: {action}"
+
     registry.register(
         "audio_media",
         "Sistem sesini ve medya oynatıcıyı (ses aç/kıs, mute, play/pause, next) kontrol eder.",
@@ -422,4 +453,17 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
             "required": ["scene"],
         },
         run_scene,
+    )
+    registry.register(
+        "ambient_audio",
+        "Arka planda kesintisiz ortam sesi (rain, fireplace, forest, lofi, cafe) veya canlı radyo URL'si çalar / durdurur.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["play", "stop"]},
+                "preset_or_url": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        ambient_audio,
     )

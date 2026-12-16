@@ -56,16 +56,18 @@
   - `run_shell` & `job_status`: Execute shell commands synchronously or in the background (`background=true`) with automatic desktop notification + chime on completion.
 - **Desktop, Windows & Media (`src/mcp/desktop_tools.py`):**
   - `window_app`: Launch apps/URLs, list/focus/close/maximize/minimize/position windows (`move_window` with `left`/`right`/`center`/`x,y,w,h`, automatically protecting Zhilly's own terminal `WINDOWID`), send commands directly to open KDE Konsole sessions via `qdbus` (`send_to_terminal`), type Turkish-safe text via Klipper + `Ctrl+V` (`type_text`), press keys (`press_key`), and scroll (`scroll_down`, `scroll_up`).
-  - `audio_media` & `media_stream` & `media_download`: Volume/mute/playback control, `now_playing` metadata (`playerctl`), background audio streaming (`mpv`), and background MP3/MP4 downloads (`yt-dlp`).
+  - `audio_media`, `media_stream`, `ambient_audio` & `media_download`: Volume/mute/playback control, `now_playing` metadata (`playerctl`), background audio & looping ambient sound/radio streaming (`mpv`: `rain`, `fireplace`, `forest`, `lofi`, `cafe`), and background MP3/MP4 downloads (`yt-dlp`).
   - `clipboard_ops`, `kde_control`, `power_session`, `notify_user`, `run_scene` (`work`, `break`, `game`).
 - **Screen OCR, Clicking & Vision (`src/mcp/vision_tools.py`):**
   - `capture_screen` & `read_screen`: Captures active window title + OCR text (`scrot`/`spectacle` + `tesseract`) with region filtering (`full`, `right`, `left`, `bottom`) and tail-prioritized output for chat apps like WhatsApp Web.
   - `click_text`: Finds text on screen via OCR and clicks/double-clicks it with `xdotool` (supports `index` for 1st/2nd/3rd match).
   - `drag_mouse`, `draw_sketch` & `draw_path`: Drag the mouse between coordinates, extract line-art/edge strokes from any image to sketch it on a canvas (e.g. Krita), or draw custom coordinate paths.
+  - `krita_studio`, `krita_convert` & `krita_shortcut` (`src/mcp/krita_tools.py`, `krita_plugin/`): Control Krita via a local Python bridge plugin (new canvas, layers, SVG vector layers from images, export), batch-convert `.kra` files via CLI, and trigger brush/eraser/undo/mirror shortcuts by voice.
+  - `screen_record`: One-command screen+audio (`.mp4`) or audio-only (`.mp3`) recording (`start_video`, `start_audio`, `stop`, `status` via `ffmpeg`).
   - `capture_camera`: Single-frame webcam snapshot (`ffmpeg`).
 - **Web Search & Page Reader (`src/mcp/web_tools.py`):**
   - `search_web_links`: DuckDuckGo and YouTube (`yt-dlp`) numbered title + URL search.
-  - `fetch_page_text` & `read_current_page`: Fetches clean text from any URL or grabs the active browser tab's URL (`Ctrl+L`, `Ctrl+C`) to translate and summarize pages in any language.
+  - `fetch_page_text`, `read_current_page` & `rate_lookup`: Fetches clean text from any URL, translates/summarizes the active browser tab, and checks live fiat/crypto exchange rates.
 - **Notes, Reminders & Persistent Memory (`src/mcp/notes_tools.py`, `src/mcp/memory_tools.py`):**
   - `notes_ops` (`notes.json`), `set_reminder` (timed `notify-send` alerts), and `memory_ops` (`memory.json` for long-term `remember` / `recall` / `forget`).
 
@@ -74,6 +76,8 @@
 - **`url_safety`:** Inspects redirect chains (up to 5 hops), unencrypted HTTP, Punycode (`xn--`), raw IP hosts, and excessive subdomains before opening links.
 - **`file_safety`:** Computes `SHA-256`, checks executable (`+x`) permissions, double extensions, `.desktop` `Exec=` targets, and optional `clamscan`.
 - **`network_quarantine`:** Instant network kill-switch (`nmcli networking off`) with `confirmed=true` and `restore` support.
+- **`pcap_summary`, `cve_lookup` & `binary_strings_audit`:** Summarize `.pcap`/`.pcapng` IP conversations & DNS queries (`tshark`), query NVD CVE vulnerabilities & CVSS scores, and extract embedded URLs/IPs/suspicious strings from binaries.
+- **`privacy_check`, `net_audit`, `decode_helper` & `persistence_audit`:** Check active camera/microphone consumers, audit listening ports & active connections (`ss`), decode Base64/Hex/URL/JWT payloads, and inspect user `crontab`, `autostart`, and `systemd --user` persistence entries.
 - **Proactive USB Guard (`usb_guard.py`):** Monitors `lsusb` in the background and triggers a critical desktop notification + chime whenever a new USB device is plugged in.
 
 ---
@@ -137,14 +141,16 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
   - `system_info`, `file_ops`, `read_document` (PDF sayfa aralığı + metin/kod), `find_docs`, `process_tools` (`top`, `temps`, `kill`), `bluetooth_ops`, `git_ops` (`status`, `log`, `diff`), `run_shell` ve `job_status` (arka plan işi/indirme bittiğinde otomatik masaüstü bildirimi + sesli uyarı).
 - **Pencere, Terminal & Medya (`src/mcp/desktop_tools.py`):**
   - `window_app`: Uygulama/URL açma, pencere listeleme/odaklama/kapatma/büyütme/küçültme/konumlandırma (`move_window` ile `left`/`right`/`center`/`x,y,w,h`, kendi terminalini `WINDOWID` ile korur), açık Konsole'a `qdbus` ile komut yazma (`send_to_terminal`), Klipper + `Ctrl+V` ile Türkçe karakter destekli yazı yazma (`type_text`), tuş basma (`press_key`), kaydırma (`scroll_down`, `scroll_up`).
-  - `audio_media` (`now_playing` dahil), `media_stream` (`mpv`), `media_download` (`yt-dlp`), `clipboard_ops`, `kde_control`, `power_session`, `notify_user`, `run_scene` (`work`, `break`, `game`).
+  - `audio_media` (`now_playing` dahil), `media_stream` (`mpv`), `ambient_audio` (`rain`, `fireplace`, `forest`, `lofi`, `cafe` veya radyo URL), `media_download` (`yt-dlp`), `clipboard_ops`, `kde_control`, `power_session`, `notify_user`, `run_scene` (`work`, `break`, `game`).
 - **Ekran Okuma, Tıklama & Kamera (`src/mcp/vision_tools.py`):**
   - `capture_screen` & `read_screen`: Aktif pencere başlığı + `scrot`/`spectacle` ve `tesseract` OCR; WhatsApp Web gibi uygulamalar için bölge seçimi (`full`, `right`, `left`, `bottom`) ve son satır önceliği.
   - `click_text`: Ekrandaki yazıyı/başlığı bulup `xdotool` ile tek/çift tıklar (`index` desteği).
   - `drag_mouse`, `draw_sketch` & `draw_path`: Fare sürükleme, verilen görselin kenar/çizgi hatlarını çıkarıp Krita gibi bir tuvalde eskiz çizme veya koordinat yollarıyla şekil çizme.
+  - `krita_studio`, `krita_convert` & `krita_shortcut` (`src/mcp/krita_tools.py`, `krita_plugin/`): Krita Python köprü eklentisiyle yeni tuval açma, katman ekleme, görselden SVG vektör katmanı oluşturma, dışa aktarma, CLI ile `.kra` dönüştürme ve fırça/silgi/geri al/ayna kısayollarını sesle yönetme.
+  - `screen_record`: Tek komutla ekran+ses (`.mp4`) veya yalnızca ses (`.mp3`) kaydı başlatma, durdurma ve durum sorgulama (`ffmpeg`).
   - `capture_camera`: `ffmpeg` ile tek kare webcam görüntüsü.
 - **Web Arama & Çeviri (`src/mcp/web_tools.py`):**
-  - `search_web_links` (DuckDuckGo / YouTube), `fetch_page_text` ve `read_current_page` (açık tarayıcı sekmesindeki siteyi dil fark etmeksizin alıp çeviri/özetleme).
+  - `search_web_links` (DuckDuckGo / YouTube), `fetch_page_text`, `read_current_page` (açık tarayıcı sekmesindeki siteyi dil fark etmeksizin alıp çeviri/özetleme) ve `rate_lookup` (anlık döviz & kripto kur çevirisi).
 - **Notlar, Hatırlatıcı & Kalıcı Hafıza (`src/mcp/notes_tools.py`, `src/mcp/memory_tools.py`):**
   - `notes_ops`, `set_reminder` ve `memory_ops` (`remember`, `recall`, `forget`).
 
@@ -153,6 +159,8 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 - **`url_safety`:** Linkleri açmadan önce yönlendirme zincirini, şifresiz HTTP, Punycode (`xn--`) ve IP risklerini inceler.
 - **`file_safety`:** `SHA-256`, çalıştırılabilir izin, çift uzantı, `.desktop` `Exec=` ve isteğe bağlı ClamAV taraması yapar.
 - **`network_quarantine`:** Onayla tüm ağ bağlantılarını 1 saniyede keser (`nmcli networking off`) veya geri açar.
+- **`pcap_summary`, `cve_lookup` & `binary_strings_audit`:** `.pcap`/`.pcapng` dosyalarındaki IP konuşmalarını ve DNS sorgularını (`tshark`) özetler, NVD üzerinden CVE/CVSS sorgular ve ikili dosyalardaki gömülü URL/IP/şüpheli string'leri çıkarır.
+- **`privacy_check`, `net_audit`, `decode_helper` & `persistence_audit`:** Kamera/mikrofonu kullanan uygulamaları, dinleyen portları ve dış bağlantıları (`ss`), Base64/Hex/URL/JWT çözümlerini ve `crontab`/`autostart`/`systemd --user` kalıcılık öğelerini denetler.
 - **Proaktif USB Gözlemcisi (`usb_guard.py`):** Yeni USB aygıtı takıldığında anında masaüstü bildirimi ve sesli uyarı verir.
 
 ---

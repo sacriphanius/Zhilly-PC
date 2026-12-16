@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -153,6 +154,196 @@ def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None
             return f"Ağ bağlantısı geri açıldı (nmcli networking on). {out.decode('utf-8', errors='replace').strip()}"
         return f"Desteklenmeyen network_quarantine eylemi: {action}"
 
+    async def pcap_summary(path: str) -> str:
+        target = guard.check_path(path)
+        if not target.is_file():
+            return f"PCAP dosyası bulunamadı: {target}"
+        if not shutil.which("tshark"):
+            return "Hata: '.pcap' analizi için 'tshark' kurulu değil (sudo apt install tshark)."
+
+        async def _tshark(*args: str) -> str:
+            proc = await asyncio.create_subprocess_exec(
+                "tshark", "-r", str(target), *args,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await proc.communicate()
+            return (out or b"").decode("utf-8", errors="replace").strip()
+
+        conv, dns_q = await asyncio.gather(
+            _tshark("-q", "-z", "conv,ip"),
+            _tshark("-Y", "dns.qry.name", "-T", "fields", "-e", "dns.qry.name"),
+        )
+        dns_unique = sorted({line.strip() for line in dns_q.splitlines() if line.strip()})[:25]
+        return json.dumps(
+            {
+                "file": str(target),
+                "ip_conversations": "\n".join(conv.splitlines()[:20]),
+                "dns_queries": dns_unique,
+            },
+            ensure_ascii=False,
+        )
+
+    async def cve_lookup(keyword: str, limit: int = 5) -> str:
+        q = keyword.strip()
+        if not q:
+            return "Hata: Aranacak yazılım veya CVE anahtar kelimesi boş."
+        limit = max(1, min(limit, 10))
+        url = f"https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch={urllib.parse.quote(q)}&resultsPerPage={limit}"
+        try:
+            async with aiohttp.ClientSession(headers={"User-Agent": "Zhilly-Security/1.0"}) as session:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=12)) as resp:
+                    if resp.status != 200:
+                        return f"CVE sorgusu başarısız (HTTP {resp.status})."
+                    data = await resp.json()
+        except Exception as exc:
+            return f"CVE API hatası: {exc}"
+
+        items = []
+        for entry in data.get("vulnerabilities", [])[:limit]:
+            cve = entry.get("cve", {})
+            descs = cve.get("descriptions", [])
+            desc_en = next((d.get("value", "") for d in descs if d.get("lang") == "en"), "")
+            metrics = cve.get("metrics", {})
+            score = None
+            for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV2"):
+                if key in metrics and metrics[key]:
+                    score = metrics[key][0].get("cvssData", {}).get("baseScore")
+                    break
+            items.append({"id": cve.get("id"), "cvss": score, "summary": desc_en[:240]})
+        return json.dumps(items, ensure_ascii=False) if items else f"'{q}' için CVE bulunamadı."
+
+    def binary_strings_audit(path: str) -> str:
+        target = guard.check_path(path)
+        if not target.is_file():
+            return f"Dosya bulunamadı: {target}"
+        raw = target.read_bytes()[:4 * 1024 * 1024]
+        found = [m.decode("ascii", errors="ignore") for m in re.findall(rb"[\x20-\x7e]{5,}", raw)]
+        urls = sorted({s for s in found if "http://" in s or "https://" in s})[:20]
+        ips = sorted({m for s in found for m in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", s)})[:20]
+        suspicious_kw = ("/bin/sh", "/bin/bash", "curl ", "wget ", "chmod ", "nc ", "base64", "eval(")
+        flagged = sorted({s[:120] for s in found if any(k in s.lower() for k in suspicious_kw)})[:20]
+        return json.dumps(
+            {
+                "file": str(target),
+                "total_strings": len(found),
+                "urls": urls,
+                "ips": ips,
+                "suspicious_strings": flagged,
+            },
+            ensure_ascii=False,
+        )
+
+    async def privacy_check() -> str:
+        async def _cmd(*args: str) -> str:
+            if not shutil.which(args[0]):
+                return ""
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+            )
+            out, _ = await proc.communicate()
+            return (out or b"").decode("utf-8", errors="replace").strip()
+
+        cam_devs = sorted(str(p) for p in Path("/dev").glob("video*"))
+        cam_users = await _cmd("fuser", "-v", *cam_devs) if cam_devs else ""
+        mic_raw = await _cmd("pactl", "list", "source-outputs")
+        mic_apps = [
+            line.strip() for line in mic_raw.splitlines()
+            if "application.name" in line or "media.name" in line
+        ]
+        return json.dumps(
+            {
+                "camera_devices": cam_devs,
+                "camera_in_use": cam_users or "Kamera şu an boşta.",
+                "microphone_clients": mic_apps or ["Mikrofon kullanan uygulama bulunamadı."],
+            },
+            ensure_ascii=False,
+        )
+
+    async def net_audit() -> str:
+        async def _cmd(*args: str) -> str:
+            if not shutil.which(args[0]):
+                return ""
+            proc = await asyncio.create_subprocess_exec(
+                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+            )
+            out, _ = await proc.communicate()
+            return (out or b"").decode("utf-8", errors="replace").strip()
+
+        listening = await _cmd("ss", "-tulnp")
+        established = await _cmd("ss", "-tup", "state", "established")
+        return json.dumps(
+            {
+                "listening_ports": "\n".join(listening.splitlines()[:25]),
+                "established_connections": "\n".join(established.splitlines()[:25]),
+            },
+            ensure_ascii=False,
+        )
+
+    def decode_helper(data: str, mode: str = "auto") -> str:
+        s = data.strip()
+        if not s:
+            return "Hata: Çözülecek veri boş."
+        results: dict[str, str] = {}
+
+        if mode in ("auto", "jwt") and s.count(".") == 2:
+            try:
+                parts = s.split(".")
+                def _b64url(seg: str) -> str:
+                    pad = "=" * (-len(seg) % 4)
+                    return base64.urlsafe_b64decode(seg + pad).decode("utf-8", errors="replace")
+                results["jwt_header"] = _b64url(parts[0])
+                results["jwt_payload"] = _b64url(parts[1])
+            except Exception:
+                pass
+
+        if mode in ("auto", "base64"):
+            try:
+                pad = "=" * (-len(s) % 4)
+                decoded = base64.b64decode(s + pad, validate=True).decode("utf-8")
+                if decoded.isprintable() or "\n" in decoded:
+                    results["base64"] = decoded[:1000]
+            except Exception:
+                pass
+
+        if mode in ("auto", "hex"):
+            cleaned = s.replace(" ", "").replace("0x", "")
+            if len(cleaned) % 2 == 0 and re.fullmatch(r"[0-9a-fA-F]+", cleaned):
+                try:
+                    decoded = bytes.fromhex(cleaned).decode("utf-8")
+                    if decoded.isprintable() or "\n" in decoded:
+                        results["hex"] = decoded[:1000]
+                except Exception:
+                    pass
+
+        if mode in ("auto", "url") and "%" in s:
+            results["url_decoded"] = urllib.parse.unquote(s)[:1000]
+
+        return json.dumps(results, ensure_ascii=False) if results else "Veri otomatik çözülemedi."
+
+    async def persistence_audit() -> str:
+        cron_out = ""
+        if shutil.which("crontab"):
+            proc = await asyncio.create_subprocess_exec(
+                "crontab", "-l", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+            )
+            out, _ = await proc.communicate()
+            cron_out = (out or b"").decode("utf-8", errors="replace").strip()
+
+        autostart_dir = Path.home() / ".config" / "autostart"
+        autostart = sorted(p.name for p in autostart_dir.glob("*.desktop")) if autostart_dir.exists() else []
+
+        systemd_dir = Path.home() / ".config" / "systemd" / "user"
+        user_units = sorted(p.name for p in systemd_dir.glob("*.service")) if systemd_dir.exists() else []
+
+        return json.dumps(
+            {
+                "crontab": cron_out or "Kullanıcı crontab'ı boş.",
+                "autostart_desktop": autostart,
+                "systemd_user_services": user_units,
+            },
+            ensure_ascii=False,
+        )
+
     registry.register(
         "url_safety",
         "Şüpheli/kısaltılmış bir linki açmadan önce yönlendirme zincirini, Punycode/IP risklerini ve gerçek hedef URL'yi kontrol eder.",
@@ -188,4 +379,68 @@ def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None
             "required": ["action"],
         },
         network_quarantine,
+    )
+    registry.register(
+        "pcap_summary",
+        "Wireshark (.pcap/.pcapng) dosyasındaki en aktif IP konuşmalarını ve DNS sorgularını tshark ile özetler.",
+        {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+        pcap_summary,
+    )
+    registry.register(
+        "cve_lookup",
+        "Verilen yazılım/ürün adı ve sürümü için NVD veritabanından bilinen CVE zafiyetlerini ve CVSS puanlarını sorgular.",
+        {
+            "type": "object",
+            "properties": {
+                "keyword": {"type": "string"},
+                "limit": {"type": "integer"},
+            },
+            "required": ["keyword"],
+        },
+        cve_lookup,
+    )
+    registry.register(
+        "binary_strings_audit",
+        "Bir ikili/çalıştırılabilir dosyadaki okunabilir stringler içinden gömülü URL, IP ve şüpheli kabuk kalıplarını çıkarır.",
+        {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+        binary_strings_audit,
+    )
+    registry.register(
+        "privacy_check",
+        "Kamerayı (/dev/video*) ve mikrofonu (pactl) şu an hangi uygulamaların kullandığını kontrol eder.",
+        {"type": "object", "properties": {}},
+        privacy_check,
+    )
+    registry.register(
+        "net_audit",
+        "Bilgisayardaki açık/dinleyen portları ve aktif dış ağ bağlantılarını (ss) özetler.",
+        {"type": "object", "properties": {}},
+        net_audit,
+    )
+    registry.register(
+        "decode_helper",
+        "Base64, Hex, URL-encode veya JWT (header/payload) verilerini çözer.",
+        {
+            "type": "object",
+            "properties": {
+                "data": {"type": "string"},
+                "mode": {"type": "string", "enum": ["auto", "base64", "hex", "url", "jwt"]},
+            },
+            "required": ["data"],
+        },
+        decode_helper,
+    )
+    registry.register(
+        "persistence_audit",
+        "Kullanıcı crontab, ~/.config/autostart ve ~/.config/systemd/user altındaki otomatik başlatılan öğeleri listeler.",
+        {"type": "object", "properties": {}},
+        persistence_audit,
     )

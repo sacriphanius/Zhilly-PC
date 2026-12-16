@@ -3,8 +3,11 @@ import base64
 import csv
 import io
 import json
+import os
 import shutil
+import signal
 import tempfile
+import time
 from pathlib import Path
 
 from mcp.registry import McpRegistry
@@ -291,6 +294,89 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         await _replay_strokes(screen_strokes, step_delay=0.008)
         return f"Şekil tuvalde çizildi ({len(screen_strokes)} yol)."
 
+    rec_state: dict = {"proc": None, "path": None, "started_at": 0.0, "kind": ""}
+
+    async def screen_record(action: str, audio_source: str = "system") -> str:
+        if not shutil.which("ffmpeg"):
+            return "Hata: Kayıt için 'ffmpeg' kurulu değil (sudo apt install ffmpeg)."
+
+        if action == "status":
+            proc = rec_state["proc"]
+            if proc is not None and proc.returncode is None:
+                elapsed = int(time.monotonic() - rec_state["started_at"])
+                return f"Kayıt sürüyor ({rec_state['kind']}, {elapsed} sn): {rec_state['path']}"
+            return "Şu an aktif bir kayıt yok."
+
+        if action == "stop":
+            proc = rec_state["proc"]
+            if proc is None or proc.returncode is not None:
+                rec_state["proc"] = None
+                return "Durdurulacak aktif bir kayıt yok."
+            try:
+                proc.send_signal(signal.SIGINT)
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except Exception:
+                proc.terminate()
+                await proc.wait()
+            saved = rec_state["path"]
+            elapsed = int(time.monotonic() - rec_state["started_at"])
+            rec_state["proc"] = None
+            return f"Kayıt tamamlandı ({elapsed} sn): {saved}"
+
+        if action in ("start_video", "start_audio"):
+            proc = rec_state["proc"]
+            if proc is not None and proc.returncode is None:
+                return f"Zaten aktif bir kayıt var: {rec_state['path']}"
+
+            out_dir = Path.home() / ("Videolar" if action == "start_video" else "Müzik")
+            if not out_dir.exists():
+                out_dir = Path.home() / ("Videos" if action == "start_video" else "Music")
+            if not out_dir.exists():
+                out_dir = Path.home()
+
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            ext = "mp4" if action == "start_video" else "mp3"
+            out_file = out_dir / f"zhilly_{stamp}.{ext}"
+
+            audio_in = "default"
+            if audio_source == "system" and shutil.which("pactl"):
+                _, sink_raw = await _run_exec("pactl", "get-default-sink")
+                sink = sink_raw.decode("utf-8", errors="replace").strip()
+                if sink:
+                    audio_in = f"{sink}.monitor"
+
+            if action == "start_video":
+                display = os.environ.get("DISPLAY", ":0.0")
+                geo_str = "1920x1080"
+                if shutil.which("xdotool"):
+                    _, geo = await _run_exec("xdotool", "getdisplaygeometry")
+                    parts = geo.decode("utf-8", errors="replace").split()
+                    if len(parts) == 2:
+                        geo_str = f"{parts[0]}x{parts[1]}"
+                cmd = [
+                    "ffmpeg", "-y",
+                    "-f", "x11grab", "-framerate", "30", "-video_size", geo_str, "-i", display,
+                    "-f", "pulse", "-i", audio_in,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(out_file),
+                ]
+            else:
+                cmd = [
+                    "ffmpeg", "-y", "-f", "pulse", "-i", audio_in,
+                    "-c:a", "libmp3lame", "-q:a", "4", str(out_file),
+                ]
+
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            rec_state.update(proc=proc, path=str(out_file), started_at=time.monotonic(), kind=action)
+            return f"Kayıt başlatıldı ({action}, ses={audio_source}): {out_file}"
+
+        return f"Desteklenmeyen screen_record eylemi: {action}"
+
     registry.register(
         "capture_screen",
         "Tam ekran veya aktif pencerenin tek kare görüntüsünü alır.",
@@ -374,4 +460,17 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
             "required": ["paths"],
         },
         draw_path,
+    )
+    registry.register(
+        "screen_record",
+        "Tek komutla ekran+ses (start_video) veya yalnızca ses (start_audio) kaydı başlatır, durdurur (stop) veya durumunu gösterir (status).",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start_video", "start_audio", "stop", "status"]},
+                "audio_source": {"type": "string", "enum": ["system", "mic"]},
+            },
+            "required": ["action"],
+        },
+        screen_record,
     )

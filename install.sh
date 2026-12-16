@@ -10,7 +10,7 @@ if command -v apt >/dev/null 2>&1; then
         python3 python3-pip python3-tk python3-pil \
         pipewire-bin libopus0 wmctrl xdotool scrot \
         tesseract-ocr tesseract-ocr-tur libnotify-bin \
-        playerctl mpv poppler-utils lm-sensors curl unzip
+        playerctl mpv ffmpeg poppler-utils lm-sensors curl unzip
 else
     echo "Uyarı: apt bulunamadı; lütfen README.md içindeki sistem paketlerini manuel kurun."
 fi
@@ -69,6 +69,11 @@ Categories=Utility;AudioVideo;
 EOF
 
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+
+if [ -d "$REPO_DIR/krita_plugin/zhilly_bridge" ]; then
+    mkdir -p "$HOME/.local/share/krita/pykrita"
+    cp -r "$REPO_DIR/krita_plugin/zhilly_bridge.desktop" "$REPO_DIR/krita_plugin/zhilly_bridge" "$HOME/.local/share/krita/pykrita/"
+fi
 
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
     echo ""
