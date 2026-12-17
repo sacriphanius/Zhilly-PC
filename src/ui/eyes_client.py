@@ -17,10 +17,14 @@ class EyesProcess:
         self,
         on_click: Callable[[], Coroutine[Any, Any, None]],
         on_quit: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+        on_toggle_idle_sound: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+        on_toggle_terminal: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         theme: str = "cyber",
     ) -> None:
         self._on_click = on_click
         self._on_quit = on_quit
+        self._on_toggle_idle_sound = on_toggle_idle_sound
+        self._on_toggle_terminal = on_toggle_terminal
         self._theme = theme
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._reader: Optional[asyncio.Task] = None
@@ -59,6 +63,12 @@ class EyesProcess:
                     await self._on_click()
                 except Exception:
                     logger.exception("Göz penceresi tıklama işlemi başarısız")
+            elif line.strip() == b"TOGGLE_IDLE_SOUND":
+                if self._on_toggle_idle_sound:
+                    await self._on_toggle_idle_sound()
+            elif line.strip() == b"TOGGLE_TERMINAL":
+                if self._on_toggle_terminal:
+                    await self._on_toggle_terminal()
             elif line.strip() == b"QUIT":
                 if self._on_quit:
                     await self._on_quit()
@@ -80,6 +90,12 @@ class EyesProcess:
 
     def set_level(self, level: float) -> None:
         self._send_cmd(f"level:{level:.2f}")
+
+    def trigger_idle_peek(self) -> None:
+        self._send_cmd("idle_peek")
+
+    def set_idle_sound(self, enabled: bool) -> None:
+        self._send_cmd("idle_sound:on" if enabled else "idle_sound:off")
 
     def _send_cmd(self, cmd: str) -> None:
         if self._proc and self._proc.stdin and self._proc.returncode is None:

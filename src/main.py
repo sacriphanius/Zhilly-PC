@@ -13,7 +13,10 @@ logging.basicConfig(
 
 
 async def run(
-    show_eyes: bool = True, wake_word: bool = False, eye_theme: str = "cyber"
+    show_eyes: bool = True,
+    wake_word: bool = False,
+    eye_theme: str = "cyber",
+    idle_sound: bool = True,
 ) -> None:
     identity = DeviceIdentity.load_or_create()
     logging.info(
@@ -23,7 +26,11 @@ async def run(
     )
     identity = await check_ota_and_activate(identity)
     await run_voice_session(
-        identity, show_eyes=show_eyes, wake_word=wake_word, eye_theme=eye_theme
+        identity,
+        show_eyes=show_eyes,
+        wake_word=wake_word,
+        eye_theme=eye_theme,
+        idle_sound=idle_sound,
     )
 
 
@@ -43,9 +50,20 @@ if __name__ == "__main__":
             default="cyber",
             help="Göz penceresi teması (varsayılan: cyber)",
         )
+        parser.add_argument(
+            "-q",
+            "--quiet-idle",
+            action="store_true",
+            help="STANDBY'da 10 dakikada bir çıkan boşta robot seslerini kapat",
+        )
         args = parser.parse_args()
         asyncio.run(
-            run(show_eyes=not args.no_eyes, wake_word=args.wake, eye_theme=args.theme)
+            run(
+                show_eyes=not args.no_eyes,
+                wake_word=args.wake,
+                eye_theme=args.theme,
+                idle_sound=not args.quiet_idle,
+            )
         )
     except KeyboardInterrupt:
         print("\nÇıkış yapıldı.")

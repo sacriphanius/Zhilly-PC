@@ -21,7 +21,8 @@
 
 ### Why Zhilly PC?
 - **Powered by XiaoZhi AI:** Uses XiaoZhi's cloud ASR, LLM (e.g., Qwen 3.6, DeepSeek V4), and TTS pipeline while keeping the Linux client lightweight (~40–160 MB RAM).
-- **Signature Firmware Eyes:** Renders real animated OLED eyes extracted from ESP32 firmware (`espressif2022__esp_emote_assets`) in a draggable, always-on-top corner widget with live emotion sync (`happy`, `sad`, `angry`, `confused`, `cry`, `shocked`, `winking`, `sleep`).
+- **Transparent Neon Cyber-Visor & Classic Eyes:** Defaults to a translucent `PyQt5` HUD visor (`src/ui/cyber_visor.py`) with zero black background and a **live audio-reactive speech spectrum**, while keeping the animated ESP32 firmware eyes (`-t classic`) and emotion sync (`happy`, `sad`, `angry`, `confused`, `cry`, `shocked`, `winking`, `sleep`).
+- **Alive Idle Companion:** Plays 3 subtle synthesized robot sounds every 10 minutes in `STANDBY` with a quick eye peek (`-q` or right-click menu to mute).
 - **Lazy Standby Connection:** Stays disconnected in `STANDBY` mode and connects on wake, minimizing bandwidth and server load.
 - **Hands-Free Gaming & Productivity:** Ask for walkthroughs without alt-tabbing out of games; Zhilly searches the web, reads guide pages, and explains the solution aloud.
 
@@ -39,10 +40,11 @@
   - External `SIGUSR1` wake trigger via `zilli-wake` (ideal for KDE global shortcuts like `Super+Z`).
 - **Natural Sleep Cycle:** Saying *"Görüşürüz"*, *"Hoşça kal"*, or *"Uykuya geç"* waits for the farewell TTS to finish (`sleep_after_tts`) before returning to `STANDBY`.
 
-#### 2. Zhilly Signature Eye Widget (`src/ui/eyes_window.py`)
+#### 2. Cyber-Visor & Eye Widget (`src/ui/cyber_visor.py`, `src/ui/eyes_window.py`)
 - Runs in an isolated subprocess so UI issues never crash the voice bridge.
+- **Two Themes (`-t cyber` / `-t classic`):** Translucent Neon Cyber-Visor with real-time TTS spectrum bars (default) or classic animated firmware eyes.
 - **Drag & Remember Position:** Hold and drag anywhere on screen (`~/.config/xiaozhi-cardputer/eyes_pos.json`).
-- **Right-Click Context Menu:** *Dinle / Uyut* (Listen/Sleep), *Gözleri Gizle* (Hide eyes and continue headless), *Çıkış* (Quit).
+- **Right-Click Context Menu:** *Dinle / Uyut* (Listen/Sleep), *Boşta Sesler: Açık/Kapalı* (Toggle Idle Sounds), *Terminali Gizle / Göster* (Hide/Show Terminal), *Gözleri Gizle* (Hide eyes and continue headless), *Çıkış* (Quit).
 - **Live Emotion Sync:** Responds to server `llm`/`tts` emotion events and the `set_emotion` MCP tool.
 
 #### 3. MCP Desktop, Web, Document & Productivity Tools
@@ -58,6 +60,7 @@
   - `window_app`: Launch apps/URLs, list/focus/close/maximize/minimize/position windows (`move_window` with `left`/`right`/`center`/`x,y,w,h`, automatically protecting Zhilly's own terminal `WINDOWID`), send commands directly to open KDE Konsole sessions via `qdbus` (`send_to_terminal`), type Turkish-safe text via Klipper + `Ctrl+V` (`type_text`), press keys (`press_key`), and scroll (`scroll_down`, `scroll_up`).
   - `audio_media`, `media_stream`, `ambient_audio` & `media_download`: Volume/mute/playback control, `now_playing` metadata (`playerctl`), background audio & looping ambient sound/radio streaming (`mpv`: `rain`, `fireplace`, `forest`, `lofi`, `cafe`), and background MP3/MP4 downloads (`yt-dlp`).
   - `clipboard_ops`, `kde_control`, `power_session`, `notify_user`, `run_scene` (`work`, `break`, `game`).
+  - `game_mode`, `game_profile` & `game_input` (`src/mcp/game_tools.py`): Enter/exit dedicated Gaming Mode (`enter`/`exit`/`status`), built-in DualShock 2 default layout + custom per-game key mappings (`game_profiles.json`), and hold/combo execution (`keydown`/`keyup`).
 - **Screen OCR, Clicking & Vision (`src/mcp/vision_tools.py`):**
   - `capture_screen` & `read_screen`: Captures active window title + OCR text (`scrot`/`spectacle` + `tesseract`) with region filtering (`full`, `right`, `left`, `bottom`) and tail-prioritized output for chat apps like WhatsApp Web.
   - `click_text`: Finds text on screen via OCR and clicks/double-clicks it with `xdotool` (supports `index` for 1st/2nd/3rd match).
@@ -89,7 +92,7 @@
 git clone <repo-url> && cd zhilly-pc
 ./install.sh
 ```
-*(This installs system & Python dependencies, downloads the offline Vosk model, creates the `zilli` / `zilli-wake` commands, and adds **Zhilly Asistan** to your application menu.)*
+*(This installs system & Python dependencies, downloads the offline Vosk model, creates `zilli` / `zilli-wake` / `zilli-service`, installs the optional `systemd --user` service & Krita plugin, and adds **Zhilly Asistan** to your application menu.)*
 
 **Step 2 — First run & XiaoZhi AI server pairing:**
 1. Start Zhilly:
@@ -102,11 +105,14 @@ git clone <repo-url> && cd zhilly-pc
 
 **Step 3 — Usage modes:**
 ```bash
-zilli          # Eye widget enabled, wake with Enter / click
-zilli -w       # Eye widget + offline "zilli" voice wake word
+zilli          # Neon Cyber-Visor enabled, wake with Enter / click
+zilli -w       # Cyber-Visor + offline "zilli" voice wake word
+zilli -t classic  # Use classic animated firmware eyes
+zilli -q       # Disable 10-minute idle robot sounds
 zilli -x       # Headless mode (no eye widget)
 zilli -x -w    # Headless mode + offline "zilli" voice wake word
 zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z in KDE)
+zilli-service start|stop|status|enable  # Optional systemd --user background service control
 ```
 
 ---
@@ -118,7 +124,8 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 
 ### Neden Zhilly PC?
 - **XiaoZhi AI Gücü:** ASR, LLM (Qwen 3.6, DeepSeek V4 vb.) ve TTS yükünü XiaoZhi sunucusunda bırakır; istemci yalnızca ~40–160 MB RAM tüketir.
-- **Zhilly Signature Gözler:** ESP32 firmware'inden (`espressif2022__esp_emote_assets`) çıkarılan gerçek animasyonlu gözleri sağ alt köşede sürüklenebilir, her zaman üstte duran bir pencerede gösterir ve konuşma duygusuna göre (`happy`, `sad`, `angry`, `confused`, `cry`, `shocked`, `winking`, `sleep`) anlık ifade değiştirir.
+- **Şeffaf Neon Cyber-Vizör & Klasik Gözler:** Varsayılan olarak siyah arka plansız, gerçek **sese duyarlı konuşma spektrumlu** şeffaf `PyQt5` Cyber-Vizör (`src/ui/cyber_visor.py`) ile açılır; istenirse `-t classic` ile ESP32 firmware'inden çıkarılan klasik animasyonlu gözler de kullanılabilir.
+- **Canlı Bekleme Tepkileri:** `STANDBY` modunda 10 dakikada bir 3 farklı yumuşak dijital robot sesi ve kısa göz kırpma tepkisi verir (`-q` veya sağ-tık menüsü ile kapatılabilir).
 - **Tembel Bağlantı (Uyku Modu):** `STANDBY` durumunda sunucuya bağlı kalmaz; uyandırıldığında bağlanır.
 - **Oyun & İş Sırasında Kesintisiz Yardım:** Oyunu alta almadan takıldığınız bölümü sorabilirsiniz; Zhilly webde rehber arar, sayfayı okur ve çözümü sesli olarak anlatır.
 
@@ -132,9 +139,10 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 - **Uyandırma Seçenekleri:** Terminalde `Enter`, göz penceresine sol tıklama, `-w` ile çevrimdışı Vosk tabanlı **`"zilli"`** sesli uyandırma veya `zilli-wake` (`SIGUSR1` global kısayolu).
 - **Veda & Uyku:** *"Görüşürüz"*, *"Hoşça kal"* veya *"Uykuya geç"* dendiğinde veda cümlesi bitene kadar bekler (`sleep_after_tts`) ve `STANDBY` moduna döner.
 
-#### 2. Göz Penceresi (`src/ui/eyes_window.py`)
+#### 2. Cyber-Vizör & Göz Penceresi (`src/ui/cyber_visor.py`, `src/ui/eyes_window.py`)
 - Ana ses sürecinden bağımsız çalışır; sürüklenebilir ve son konumu (`eyes_pos.json`) hatırlar.
-- **Sağ-Tık Menüsü:** **Dinle / Uyut**, **Gözleri Gizle** (penceresiz devam et) ve **Çıkış**.
+- **İki Tema (`-t cyber` / `-t classic`):** Konuşma şiddetine duyarlı spektrumlu şeffaf Neon Cyber-Vizör (varsayılan) veya klasik animasyonlu firmware gözleri.
+- **Sağ-Tık Menüsü:** **Dinle / Uyut**, **Boşta Sesler: Açık/Kapalı**, **Terminali Gizle / Göster**, **Gözleri Gizle** (penceresiz devam et) ve **Çıkış**.
 
 #### 3. MCP Masaüstü, Web, Doküman & Verimlilik Araçları
 - **Sistem, Doküman & Süreçler (`src/mcp/system_tools.py`, `src/mcp/job_manager.py`):**
@@ -142,6 +150,7 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 - **Pencere, Terminal & Medya (`src/mcp/desktop_tools.py`):**
   - `window_app`: Uygulama/URL açma, pencere listeleme/odaklama/kapatma/büyütme/küçültme/konumlandırma (`move_window` ile `left`/`right`/`center`/`x,y,w,h`, kendi terminalini `WINDOWID` ile korur), açık Konsole'a `qdbus` ile komut yazma (`send_to_terminal`), Klipper + `Ctrl+V` ile Türkçe karakter destekli yazı yazma (`type_text`), tuş basma (`press_key`), kaydırma (`scroll_down`, `scroll_up`).
   - `audio_media` (`now_playing` dahil), `media_stream` (`mpv`), `ambient_audio` (`rain`, `fireplace`, `forest`, `lofi`, `cafe` veya radyo URL), `media_download` (`yt-dlp`), `clipboard_ops`, `kde_control`, `power_session`, `notify_user`, `run_scene` (`work`, `break`, `game`).
+  - `game_mode`, `game_profile` & `game_input` (`src/mcp/game_tools.py`): Oyun moduna girip çıkma (`enter`/`exit`/`status`), varsayılan DualShock 2 tuş düzeni + oyunlara özel öğretilebilir tuş profilleri (`game_profiles.json`) ve basılı tutma/kombo dizisi yürütme.
 - **Ekran Okuma, Tıklama & Kamera (`src/mcp/vision_tools.py`):**
   - `capture_screen` & `read_screen`: Aktif pencere başlığı + `scrot`/`spectacle` ve `tesseract` OCR; WhatsApp Web gibi uygulamalar için bölge seçimi (`full`, `right`, `left`, `bottom`) ve son satır önceliği.
   - `click_text`: Ekrandaki yazıyı/başlığı bulup `xdotool` ile tek/çift tıklar (`index` desteği).
@@ -172,7 +181,7 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 git clone <repo-url> && cd zhilly-pc
 ./install.sh
 ```
-*(Sistem ve Python bağımlılıklarını kurar, çevrimdışı Vosk modelini indirir, `zilli` / `zilli-wake` komutlarını ve uygulama menüsüne **Zhilly Asistan** kısayolunu ekler.)*
+*(Sistem ve Python bağımlılıklarını kurar, çevrimdışı Vosk modelini indirir, `zilli` / `zilli-wake` / `zilli-service` komutlarını, isteğe bağlı `systemd --user` servisini, Krita eklentisini ve uygulama menüsüne **Zhilly Asistan** kısayolunu ekler.)*
 
 **2. Adım — İlk çalıştırma ve XiaoZhi AI sunucu eşleştirmesi:**
 1. Zhilly'yi başlatın:
@@ -185,9 +194,12 @@ git clone <repo-url> && cd zhilly-pc
 
 **3. Adım — Çalıştırma seçenekleri:**
 ```bash
-zilli          # Göz penceresi açık, Enter / tıklama ile uyandırma
-zilli -w       # Göz penceresi açık + "zilli" sesli uyandırma
+zilli          # Neon Cyber-Vizör açık, Enter / tıklama ile uyandırma
+zilli -w       # Cyber-Vizör + "zilli" sesli uyandırma
+zilli -t classic  # Klasik animasyonlu firmware gözlerini kullan
+zilli -q       # Boşta 10 dakikada bir çıkan robot seslerini kapat
 zilli -x       # Göz penceresi kapalı
 zilli -x -w    # Göz penceresi kapalı + "zilli" sesli uyandırma
 zilli-wake     # Çalışan Zhilly'yi dışarıdan uyandırır (KDE Super+Z kısayolu için)
+zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka plan servisi kontrolü
 ```

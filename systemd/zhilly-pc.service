@@ -1,0 +1,13 @@
+[Unit]
+Description=Zhilly PC — XiaoZhi AI Linux Voice Assistant
+After=pipewire.service pipewire-pulse.service network-online.target
+Wants=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env python3 __REPO_DIR__/src/main.py -w
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

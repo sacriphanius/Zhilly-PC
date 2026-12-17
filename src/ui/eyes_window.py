@@ -135,6 +135,8 @@ def main() -> None:
 
     menu = tk.Menu(root, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
     menu.add_command(label="Dinle / Uyut", command=lambda: print("CLICK", flush=True))
+    menu.add_command(label="Boşta Sesleri Aç/Kapat", command=lambda: print("TOGGLE_IDLE_SOUND", flush=True))
+    menu.add_command(label="Terminali Gizle / Göster", command=lambda: print("TOGGLE_TERMINAL", flush=True))
 
     def hide_eyes() -> None:
         print("HIDE", flush=True)

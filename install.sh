@@ -7,7 +7,7 @@ echo "[1/5] Sistem paketleri kuruluyor..."
 if command -v apt >/dev/null 2>&1; then
     sudo apt update
     sudo apt install -y \
-        python3 python3-pip python3-tk python3-pil \
+        python3 python3-pip python3-tk python3-pil python3-pyqt5 \
         pipewire-bin libopus0 wmctrl xdotool scrot \
         tesseract-ocr tesseract-ocr-tur libnotify-bin \
         playerctl mpv ffmpeg poppler-utils lm-sensors curl unzip
@@ -46,6 +46,27 @@ pkill -USR1 -f "zhilly-pc/src/main.py"
 EOF
 chmod +x "$HOME/.local/bin/zilli-wake"
 
+cat << 'EOF' > "$HOME/.local/bin/zilli-service"
+#!/usr/bin/env bash
+case "${1:-status}" in
+    start|stop|restart|status|enable|disable)
+        systemctl --user "$1" zhilly-pc.service
+        ;;
+    logs)
+        journalctl --user -u zhilly-pc.service -f
+        ;;
+    *)
+        echo "Kullanım: zilli-service {start|stop|restart|status|enable|disable|logs}"
+        exit 1
+        ;;
+esac
+EOF
+chmod +x "$HOME/.local/bin/zilli-service"
+
+mkdir -p "$HOME/.config/systemd/user"
+sed "s|__REPO_DIR__|$REPO_DIR|g" "$REPO_DIR/systemd/zhilly-pc.service" > "$HOME/.config/systemd/user/zhilly-pc.service"
+systemctl --user daemon-reload 2>/dev/null || true
+
 echo "[5/5] Uygulama menüsü kısayolu oluşturuluyor..."
 mkdir -p "$HOME/.local/share/applications"
 
@@ -83,4 +104,5 @@ fi
 
 echo ""
 echo "Kurulum tamamlandı!"
-echo "Terminalden 'zilli' veya 'zilli -w' ile başlatabilir, ya da Uygulama Menüsünden 'Zhilly Asistan'ı açabilirsiniz."
+echo "Terminalden 'zilli' veya 'zilli -w' ile başlatabilir, Uygulama Menüsünden 'Zhilly Asistan'ı açabilir,"
+echo "veya isteğe bağlı arka plan servisi için 'zilli-service start' / 'zilli-service enable' kullanabilirsiniz."

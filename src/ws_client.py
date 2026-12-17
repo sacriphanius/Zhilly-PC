@@ -1,8 +1,11 @@
 import asyncio
 import json
 import logging
+import os
+import shutil
 import signal
 import sys
+import time
 from typing import Any
 
 import websockets
@@ -12,6 +15,7 @@ from audio.pipewire_io import PipeWireAudio
 from audio.wake_word import WakeWordDetector, compute_rms
 from identity import DeviceIdentity
 from mcp.desktop_tools import register_desktop_tools
+from mcp.game_tools import register_game_tools
 from mcp.job_manager import JobManager
 from mcp.krita_tools import register_krita_tools
 from mcp.memory_tools import register_memory_tools
@@ -67,6 +71,7 @@ async def run_voice_session(
     show_eyes: bool = True,
     wake_word: bool = False,
     eye_theme: str = "cyber",
+    idle_sound: bool = True,
 ) -> None:
     if not identity.websocket_url:
         raise ValueError("websocket_url boş; önce OTA adımını tamamlayın.")
@@ -98,6 +103,7 @@ async def run_voice_session(
     mcp_registry = McpRegistry()
     register_system_tools(mcp_registry, guard, jobs, sm)
     register_desktop_tools(mcp_registry, jobs)
+    register_game_tools(mcp_registry)
     register_krita_tools(mcp_registry, guard)
     register_memory_tools(mcp_registry)
     register_notes_tools(mcp_registry)
@@ -119,27 +125,39 @@ async def run_voice_session(
             await loop.run_in_executor(None, sys.stdin.readline)
             await enter_queue.put(1)
 
+    idle_sound_state = {"enabled": idle_sound}
+
     async def _wait_for_wake() -> None:
         sm.enter_standby("uyku (bağlantısız)")
         if wake_detector is not None:
             wake_detector.reset()
         q_task = asyncio.create_task(enter_queue.get())
         read_task = None
+        last_idle_chirp = time.monotonic()
         try:
             while True:
                 if read_task is None:
                     read_task = asyncio.create_task(audio.read_capture_frame())
-                done, _ = await asyncio.wait({q_task, read_task}, return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(
+                    {q_task, read_task},
+                    timeout=1.0,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
                 if q_task in done:
                     return
-                pcm = read_task.result()
-                read_task = None
-                if pcm is None:
-                    await asyncio.sleep(0.1)
-                    continue
-                if wake_detector is not None and wake_detector.enabled:
-                    if wake_detector.process_frame(pcm):
-                        return
+                if read_task in done:
+                    pcm = read_task.result()
+                    read_task = None
+                    if pcm is None:
+                        await asyncio.sleep(0.1)
+                        continue
+                    if wake_detector is not None and wake_detector.enabled:
+                        if wake_detector.process_frame(pcm):
+                            return
+                if idle_sound_state["enabled"] and (time.monotonic() - last_idle_chirp) >= 600.0:
+                    last_idle_chirp = time.monotonic()
+                    eyes.trigger_idle_peek()
+                    await audio.play_idle_sound()
         finally:
             q_task.cancel()
             if read_task is not None:
@@ -351,7 +369,32 @@ async def run_voice_session(
         quit_event.set()
         await enter_queue.put(1)
 
-    eyes = EyesProcess(_on_eyes_click, _on_eyes_quit, theme=eye_theme)
+    async def _on_toggle_idle_sound() -> None:
+        idle_sound_state["enabled"] = not idle_sound_state["enabled"]
+        eyes.set_idle_sound(idle_sound_state["enabled"])
+        logger.info("Boşta robot sesleri: %s", "Açık" if idle_sound_state["enabled"] else "Kapalı")
+
+    term_hidden = {"v": False}
+
+    async def _on_toggle_terminal() -> None:
+        wid = os.environ.get("WINDOWID", "").strip()
+        if not wid or not shutil.which("xdotool"):
+            return
+        action_cmd = "windowmap" if term_hidden["v"] else "windowunmap"
+        proc = await asyncio.create_subprocess_exec(
+            "xdotool", action_cmd, wid,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+        await proc.wait()
+        term_hidden["v"] = not term_hidden["v"]
+
+    eyes = EyesProcess(
+        _on_eyes_click,
+        _on_eyes_quit,
+        on_toggle_idle_sound=_on_toggle_idle_sound,
+        on_toggle_terminal=_on_toggle_terminal,
+        theme=eye_theme,
+    )
 
     def _mcp_set_emotion(emotion: str) -> str:
         eyes.set_emotion(emotion)
@@ -400,6 +443,7 @@ async def run_voice_session(
     try:
         if show_eyes:
             await eyes.start()
+            eyes.set_idle_sound(idle_sound_state["enabled"])
             sync_task = asyncio.create_task(_eyes_state_sync())
         await audio.start_capture()
         print("\n" + "-" * 52)

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import random
 from typing import Optional
 
 import numpy as np
@@ -101,6 +102,32 @@ class PipeWireAudio:
         tone1 = 0.25 * env1 * np.sin(2 * np.pi * 587.33 * t1)
         tone2 = 0.25 * env2 * np.sin(2 * np.pi * 880.00 * t2)
         wave = np.concatenate([tone1, tone2])
+        pcm = (wave * 32767.0).astype(np.int16).tobytes()
+        await self.write_playback(pcm)
+
+    async def play_idle_sound(self) -> None:
+        sr = self.playback_rate
+        kind = random.randint(0, 2)
+        if kind == 0:
+            t = np.linspace(0, 0.36, int(sr * 0.36), endpoint=False)
+            freq = np.linspace(600.0, 220.0, len(t))
+            phase = 2 * np.pi * np.cumsum(freq) / sr
+            env = np.sin(np.pi * t / 0.36)
+            wave = 0.12 * env * np.sin(phase)
+        elif kind == 1:
+            parts = []
+            for f, dur in ((520.0, 0.07), (780.0, 0.07), (640.0, 0.09)):
+                t = np.linspace(0, dur, int(sr * dur), endpoint=False)
+                parts.append(0.12 * np.sin(np.pi * t / dur) * np.sin(2 * np.pi * f * t))
+                parts.append(np.zeros(int(sr * 0.025)))
+            wave = np.concatenate(parts)
+        else:
+            parts = []
+            for f, dur in ((330.0, 0.14), (260.0, 0.20)):
+                t = np.linspace(0, dur, int(sr * dur), endpoint=False)
+                parts.append(0.11 * np.sin(np.pi * t / dur) * np.sin(2 * np.pi * f * t))
+                parts.append(np.zeros(int(sr * 0.04)))
+            wave = np.concatenate(parts)
         pcm = (wave * 32767.0).astype(np.int16).tobytes()
         await self.write_playback(pcm)
 

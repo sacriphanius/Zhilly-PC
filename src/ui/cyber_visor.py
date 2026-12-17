@@ -34,6 +34,8 @@ class CyberVisorWidget(QWidget):
         self._emotion: str | None = None
         self._level: float = 0.0
         self._smooth_level: float = 0.0
+        self._idle_sound_on: bool = True
+        self._idle_peek_until: float = 0.0
         self._drag_start: QPoint | None = None
         self._win_start: QPoint | None = None
         self._moved = False
@@ -86,6 +88,12 @@ class CyberVisorWidget(QWidget):
                         self._level = max(0.0, min(1.0, float(cmd.split(":", 1)[1])))
                     except ValueError:
                         pass
+                elif cmd == "idle_peek":
+                    self._idle_peek_until = time.monotonic() + 1.1
+                elif cmd == "idle_sound:on":
+                    self._idle_sound_on = True
+                elif cmd == "idle_sound:off":
+                    self._idle_sound_on = False
                 elif cmd in ("standby", "active_listen", "active_thinking", "active_speaking"):
                     self._state = cmd
                     if cmd == "standby":
@@ -131,12 +139,20 @@ class CyberVisorWidget(QWidget):
             "QMenu::item:selected { background-color: #0e7490; }"
         )
         act_toggle = menu.addAction("Dinle / Uyut")
+        lbl_idle = "Boşta Sesler: Açık" if self._idle_sound_on else "Boşta Sesler: Kapalı"
+        act_idle = menu.addAction(lbl_idle)
+        act_term = menu.addAction("Terminali Gizle / Göster")
         act_hide = menu.addAction("Gözleri Gizle")
         menu.addSeparator()
         act_quit = menu.addAction("Çıkış")
         chosen = menu.exec_(pos)
         if chosen == act_toggle:
             print("CLICK", flush=True)
+        elif chosen == act_idle:
+            self._idle_sound_on = not self._idle_sound_on
+            print("TOGGLE_IDLE_SOUND", flush=True)
+        elif chosen == act_term:
+            print("TOGGLE_TERMINAL", flush=True)
         elif chosen == act_hide:
             print("HIDE", flush=True)
             QApplication.quit()
@@ -159,26 +175,26 @@ class CyberVisorWidget(QWidget):
         pad = 4
         br = 10
 
-        # Köşe HUD vizör braketleri (şeffaf arka plan üzerinde havada süzülen neon çerçeve)
+
         for alpha, width in ((55, 5.0), (220 if self._state != "standby" else 140, 2.0)):
             c = QColor(neon)
             c.setAlpha(alpha)
             p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.setBrush(Qt.NoBrush)
             path = QPainterPath()
-            # Sol üst
+
             path.moveTo(pad, pad + br)
             path.lineTo(pad, pad)
             path.lineTo(pad + br, pad)
-            # Sağ üst
+
             path.moveTo(w - pad - br, pad)
             path.lineTo(w - pad, pad)
             path.lineTo(w - pad, pad + br)
-            # Sol alt
+
             path.moveTo(pad, h - pad - br)
             path.lineTo(pad, h - pad)
             path.lineTo(pad + br, h - pad)
-            # Sağ alt
+
             path.moveTo(w - pad - br, h - pad)
             path.lineTo(w - pad, h - pad)
             path.lineTo(w - pad, h - pad - br)
@@ -186,15 +202,24 @@ class CyberVisorWidget(QWidget):
 
         cy = h / 2.0
         if self._state == "standby":
-            pulse = 110 + int(45 * math.sin(t * 2.0))
-            c = QColor(neon)
-            c.setAlpha(pulse)
-            for ex in (w * 0.34, w * 0.66):
-                p.setPen(Qt.NoPen)
-                p.setBrush(glow)
-                p.drawRoundedRect(QRectF(ex - 14, cy - 4, 28, 8), 4, 4)
-                p.setBrush(c)
-                p.drawRoundedRect(QRectF(ex - 12, cy - 2, 24, 4), 2, 2)
+            if t < self._idle_peek_until:
+                dx = math.sin((self._idle_peek_until - t) * 7.0) * 6.0
+                for ex in (w * 0.34 + dx, w * 0.66 + dx):
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(glow)
+                    p.drawRoundedRect(QRectF(ex - 14, cy - 7, 28, 14), 6, 6)
+                    p.setBrush(neon)
+                    p.drawRoundedRect(QRectF(ex - 12, cy - 5, 24, 10), 4, 4)
+            else:
+                pulse = 110 + int(45 * math.sin(t * 2.0))
+                c = QColor(neon)
+                c.setAlpha(pulse)
+                for ex in (w * 0.34, w * 0.66):
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(glow)
+                    p.drawRoundedRect(QRectF(ex - 14, cy - 4, 28, 8), 4, 4)
+                    p.setBrush(c)
+                    p.drawRoundedRect(QRectF(ex - 12, cy - 2, 24, 4), 2, 2)
 
         elif self._state == "active_listen":
             blink = (t % 3.8) > 3.66
@@ -214,7 +239,7 @@ class CyberVisorWidget(QWidget):
             p.setBrush(neon)
             p.drawRoundedRect(QRectF(scan_x - 12, cy - 4.5, 24, 9), 4.5, 4.5)
 
-        else:  # active_speaking: konuşma ses seviyesine duyarlı neon spektrum
+        else:
             num_bars = 13
             bar_w = 4.0
             gap = 4.0
