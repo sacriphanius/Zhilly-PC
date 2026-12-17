@@ -12,7 +12,9 @@ logging.basicConfig(
 )
 
 
-async def run(show_eyes: bool = True, wake_word: bool = False) -> None:
+async def run(
+    show_eyes: bool = True, wake_word: bool = False, eye_theme: str = "cyber"
+) -> None:
     identity = DeviceIdentity.load_or_create()
     logging.info(
         "Kimlik yüklendi (device_id=%s, serial=%s)",
@@ -20,7 +22,9 @@ async def run(show_eyes: bool = True, wake_word: bool = False) -> None:
         identity.serial_number,
     )
     identity = await check_ota_and_activate(identity)
-    await run_voice_session(identity, show_eyes=show_eyes, wake_word=wake_word)
+    await run_voice_session(
+        identity, show_eyes=show_eyes, wake_word=wake_word, eye_theme=eye_theme
+    )
 
 
 if __name__ == "__main__":
@@ -32,7 +36,16 @@ if __name__ == "__main__":
         parser.add_argument(
             "-w", "--wake", action="store_true", help="STANDBY'da 'zilli' diyerek sesle uyandır"
         )
+        parser.add_argument(
+            "-t",
+            "--theme",
+            choices=["cyber", "classic"],
+            default="cyber",
+            help="Göz penceresi teması (varsayılan: cyber)",
+        )
         args = parser.parse_args()
-        asyncio.run(run(show_eyes=not args.no_eyes, wake_word=args.wake))
+        asyncio.run(
+            run(show_eyes=not args.no_eyes, wake_word=args.wake, eye_theme=args.theme)
+        )
     except KeyboardInterrupt:
         print("\nÇıkış yapıldı.")

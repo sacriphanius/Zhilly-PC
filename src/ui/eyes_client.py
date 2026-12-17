@@ -8,7 +8,8 @@ from state_machine import BridgeState
 
 logger = logging.getLogger(__name__)
 
-WINDOW_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
+CLASSIC_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
+CYBER_SCRIPT = Path(__file__).resolve().with_name("cyber_visor.py")
 
 
 class EyesProcess:
@@ -16,18 +17,26 @@ class EyesProcess:
         self,
         on_click: Callable[[], Coroutine[Any, Any, None]],
         on_quit: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+        theme: str = "cyber",
     ) -> None:
         self._on_click = on_click
         self._on_quit = on_quit
+        self._theme = theme
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._reader: Optional[asyncio.Task] = None
         self._last_state: Optional[str] = None
 
     async def start(self) -> None:
+        script = CYBER_SCRIPT if self._theme == "cyber" and CYBER_SCRIPT.exists() else CLASSIC_SCRIPT
+        if script == CYBER_SCRIPT:
+            try:
+                import PyQt5.QtWidgets
+            except ImportError:
+                script = CLASSIC_SCRIPT
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 sys.executable,
-                str(WINDOW_SCRIPT),
+                str(script),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -68,6 +77,9 @@ class EyesProcess:
 
     def clear_emotion(self) -> None:
         self._send_cmd("clear_emotion")
+
+    def set_level(self, level: float) -> None:
+        self._send_cmd(f"level:{level:.2f}")
 
     def _send_cmd(self, cmd: str) -> None:
         if self._proc and self._proc.stdin and self._proc.returncode is None:

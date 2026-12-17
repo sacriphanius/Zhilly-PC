@@ -17,7 +17,7 @@ class StateMachine:
     def __init__(
         self,
         follow_up_seconds: float = 8.0,
-        silence_timeout_seconds: float = 18.0,
+        silence_timeout_seconds: float = 30.0,
     ) -> None:
         self.state = BridgeState.STANDBY
         self.sleep_after_tts = False

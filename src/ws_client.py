@@ -63,7 +63,10 @@ async def _send_json(ws: Any, payload: dict[str, Any]) -> None:
 
 
 async def run_voice_session(
-    identity: DeviceIdentity, show_eyes: bool = True, wake_word: bool = False
+    identity: DeviceIdentity,
+    show_eyes: bool = True,
+    wake_word: bool = False,
+    eye_theme: str = "cyber",
 ) -> None:
     if not identity.websocket_url:
         raise ValueError("websocket_url boş; önce OTA adımını tamamlayın.")
@@ -143,7 +146,12 @@ async def run_voice_session(
                 read_task.cancel()
 
     async def _session() -> None:
-        async with websockets.connect(identity.websocket_url, extra_headers=headers) as ws:
+        async with websockets.connect(
+            identity.websocket_url,
+            extra_headers=headers,
+            ping_interval=20,
+            ping_timeout=60,
+        ) as ws:
             await _send_json(ws, build_hello_message())
             raw = await ws.recv()
             if isinstance(raw, bytes):
@@ -261,12 +269,20 @@ async def run_voice_session(
                                         "mode": "auto",
                                     },
                                 )
+                            elif new_state == BridgeState.STANDBY:
+                                try:
+                                    await asyncio.wait_for(ws.close(), timeout=1.0)
+                                except Exception:
+                                    pass
+                                return
                         elif state == "sentence_start":
                             if data.get("emotion"):
                                 eyes.set_emotion(data["emotion"])
                             text = data.get("text", "")
                             if text:
                                 print(f"XiaoZhi: {text}", flush=True)
+                                if "enter_sleep" in text.lower():
+                                    sm.request_sleep_after_tts()
                     elif msg_type == "llm":
                         if data.get("emotion"):
                             eyes.set_emotion(data["emotion"])
@@ -277,9 +293,25 @@ async def run_voice_session(
                             lowered = text.lower()
                             if any(k in lowered for k in ("görüşürüz", "uykuya geç", "hoşça kal")):
                                 sm.request_sleep_after_tts()
+
+                                async def _sleep_fallback() -> None:
+                                    await asyncio.sleep(5.0)
+                                    if sm.sleep_after_tts and sm.state != BridgeState.ACTIVE_SPEAKING:
+                                        sm.enter_standby("veda sonrası zaman aşımı")
+                                        try:
+                                            await asyncio.wait_for(ws.close(), timeout=1.0)
+                                        except Exception:
+                                            pass
+
+                                asyncio.create_task(_sleep_fallback())
                     elif msg_type == "mcp":
+                        prev_state = sm.state
+                        sm.on_user_speech_end()
                         payload = data.get("payload") or {}
                         resp_payload = await mcp_registry.handle_message(payload)
+                        sm.touch()
+                        if sm.state == BridgeState.ACTIVE_THINKING and prev_state == BridgeState.ACTIVE_LISTEN:
+                            sm.state = BridgeState.ACTIVE_LISTEN
                         if resp_payload is not None:
                             await _send_json(
                                 ws,
@@ -319,7 +351,7 @@ async def run_voice_session(
         quit_event.set()
         await enter_queue.put(1)
 
-    eyes = EyesProcess(_on_eyes_click, _on_eyes_quit)
+    eyes = EyesProcess(_on_eyes_click, _on_eyes_quit, theme=eye_theme)
 
     def _mcp_set_emotion(emotion: str) -> str:
         eyes.set_emotion(emotion)
@@ -344,7 +376,9 @@ async def run_voice_session(
     async def _eyes_state_sync() -> None:
         while True:
             eyes.set_state(sm.state)
-            await asyncio.sleep(0.1)
+            if sm.state == BridgeState.ACTIVE_SPEAKING:
+                eyes.set_level(audio.playback_level)
+            await asyncio.sleep(0.05)
 
     async def _on_new_usb(dev_line: str) -> None:
         print(f"\n[USB UYARISI] Yeni aygıt takıldı: {dev_line}\n", flush=True)
