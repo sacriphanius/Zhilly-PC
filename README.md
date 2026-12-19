@@ -2,6 +2,7 @@
   <img src="assets/zhilly-icon.png" alt="Zhilly PC — XiaoZhi AI Linux Voice Desktop Assistant" width="140" />
   <h1>Zhilly PC</h1>
   <p><strong>XiaoZhi AI Powered Linux Voice Desktop Assistant &amp; Blue Team Companion</strong></p>
+  <p><strong>🔑 Zero API Keys Required • 💾 ~912 KB Disk Footprint • 🧠 ~47–160 MB Max RAM</strong></p>
   <p><em>Linux Voice Desktop Assistant • XiaoZhi AI • Opus Audio • MCP Automation • Offline Wake Word</em></p>
   <p>
     <img src="https://komarev.com/ghpvc/?username=sacriphanius-Zhilly-PC&label=Total%20Visitors&color=0e75b6&style=flat-square" alt="Total Visitors" />
@@ -11,6 +12,16 @@
     <a href="#türkçe">Türkçe</a>
   </p>
 </div>
+
+> [!IMPORTANT]
+> **🔒 Privacy & Local-First Architecture / Gizlilik ve Yerel Mimari:**
+> - **No API Key Needed:** Works completely free without any external OpenAI/Gemini/Claude API keys.
+> - **Ultra-Lightweight:** Takes only **~912 KB** on disk and uses at most **~47–160 MB RAM** (core ~47.4 MB; ~120–160 MB with PyQt5 Visor & offline Vosk wake word).
+> - **Local MCP Security:** All computer, file, and system access runs strictly through **local MCP tools on your own filesystem**, NOT from the remote server — preventing personal data leaks. The only data exchanged with the XiaoZhi server is the **text/voice conversation messages** themselves.
+>
+> * **API Anahtarı Gerektirmez:** Hiçbir harici API anahtarı olmadan tamamen ücretsiz çalışır.
+> * **Ultra Hafif:** Diskte yalnızca **~912 KB** yer kaplar ve maksimum **~47–160 MB RAM** harcar (çekirdek ~47.4 MB; PyQt5 vizör + çevrimdışı Vosk açıkken ~120–160 MB).
+> * **Yerel MCP Güvenliği:** Bilgisayara ve dosyalara erişim sunucudan değil, doğrudan **sizin dosya sisteminizde çalışan yerel MCP'ler** üzerinden gerçekleşir — kişisel veri sızıntısını önler. Sunucuya gidip gelen tek şey yalnızca **konuşmalarda oluşan mesajlardır**.
 
 ---
 
