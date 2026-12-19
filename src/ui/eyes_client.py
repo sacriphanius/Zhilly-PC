@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import sys
 from pathlib import Path
@@ -10,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 CLASSIC_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
 CYBER_SCRIPT = Path(__file__).resolve().with_name("cyber_visor.py")
+THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
+VALID_THEMES = {"cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"}
 
 
 class EyesProcess:
@@ -27,22 +30,46 @@ class EyesProcess:
         self._on_toggle_idle_sound = on_toggle_idle_sound
         self._on_toggle_terminal = on_toggle_terminal
         self._on_mesh_action = on_mesh_action
-        self._theme = theme
+        self._theme = self._resolve_initial_theme(theme)
+        self._idle_sound_enabled = True
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._reader: Optional[asyncio.Task] = None
         self._last_state: Optional[str] = None
 
+    @staticmethod
+    def _resolve_initial_theme(cli_theme: str) -> str:
+        if cli_theme == "classic":
+            return "classic"
+        try:
+            data = json.loads(THEME_FILE.read_text(encoding="utf-8"))
+            saved = str(data.get("theme") or "cyber").lower()
+            if saved in VALID_THEMES:
+                return saved
+        except Exception:
+            pass
+        return cli_theme if cli_theme in VALID_THEMES else "cyber"
+
+    @staticmethod
+    def _save_theme(theme: str) -> None:
+        try:
+            THEME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            THEME_FILE.write_text(json.dumps({"theme": theme}), encoding="utf-8")
+        except Exception:
+            pass
+
     async def start(self) -> None:
-        script = CYBER_SCRIPT if self._theme == "cyber" and CYBER_SCRIPT.exists() else CLASSIC_SCRIPT
+        script = CLASSIC_SCRIPT if self._theme == "classic" or not CYBER_SCRIPT.exists() else CYBER_SCRIPT
         if script == CYBER_SCRIPT:
             try:
                 import PyQt5.QtWidgets
             except ImportError:
                 script = CLASSIC_SCRIPT
+        args = [sys.executable, str(script)]
+        if script == CYBER_SCRIPT:
+            args.append(self._theme)
         try:
             self._proc = await asyncio.create_subprocess_exec(
-                sys.executable,
-                str(script),
+                *args,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -74,6 +101,12 @@ class EyesProcess:
             elif line.strip().startswith(b"MESH_"):
                 if self._on_mesh_action:
                     await self._on_mesh_action(line.decode("utf-8", errors="replace").strip())
+            elif line.strip().startswith(b"THEME_SET:"):
+                t_key = line.decode("utf-8", errors="replace").strip().split(":", 1)[1].strip().lower()
+                if t_key in VALID_THEMES:
+                    asyncio.create_task(self.set_theme(t_key, from_ui=True))
+                    if (self._theme == "classic") != (t_key == "classic"):
+                        return
             elif line.strip() == b"QUIT":
                 if self._on_quit:
                     await self._on_quit()
@@ -100,7 +133,33 @@ class EyesProcess:
         self._send_cmd("idle_peek")
 
     def set_idle_sound(self, enabled: bool) -> None:
+        self._idle_sound_enabled = enabled
         self._send_cmd("idle_sound:on" if enabled else "idle_sound:off")
+
+    async def set_theme(self, theme: str, from_ui: bool = False) -> bool:
+        t_key = theme.strip().lower()
+        if t_key not in VALID_THEMES:
+            return False
+        prev = self._theme
+        self._theme = t_key
+        self._save_theme(t_key)
+        if self._proc is None or self._proc.returncode is not None:
+            return True
+        if prev != "classic" and t_key != "classic":
+            if not from_ui:
+                self._send_cmd(f"theme:{t_key}")
+            return True
+        if prev == t_key:
+            return True
+        saved_state = self._last_state
+        await self.stop()
+        self._last_state = None
+        await self.start()
+        self.set_idle_sound(self._idle_sound_enabled)
+        if saved_state:
+            self._send_cmd(saved_state)
+            self._last_state = saved_state
+        return True
 
     def set_transfer_progress(self, percent: int, label: str = "") -> None:
         pct = max(0, min(100, int(percent)))
@@ -125,7 +184,8 @@ class EyesProcess:
                 pass
 
     async def stop(self) -> None:
-        if self._reader:
+        cur = asyncio.current_task()
+        if self._reader and self._reader is not cur:
             self._reader.cancel()
         if self._proc and self._proc.returncode is None:
             try:

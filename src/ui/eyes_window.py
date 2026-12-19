@@ -143,6 +143,18 @@ def main() -> None:
         root.destroy()
 
     menu.add_command(label="Gözleri Gizle", command=hide_eyes)
+    theme_menu = tk.Menu(menu, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
+    for t_key, t_lbl in (
+        ("cyber", "Cyber Visor"),
+        ("jarvis", "JARVIS / Arc Reactor"),
+        ("kitt", "KITT / Synthwave"),
+        ("matrix", "Matrix / Retro CRT"),
+        ("anime", "Anime / Kawaii Bot"),
+        ("stealth", "Stealth / Ghost"),
+        ("classic", "Classic Sprite"),
+    ):
+        theme_menu.add_command(label=t_lbl, command=lambda k=t_key: print(f"THEME_SET:{k}", flush=True))
+    menu.add_cascade(label="Tema", menu=theme_menu)
     menu.add_separator()
     menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
 

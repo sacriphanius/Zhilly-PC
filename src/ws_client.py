@@ -539,6 +539,28 @@ async def run_voice_session(
         _mcp_set_emotion,
     )
 
+    async def _mcp_set_eye_theme(theme: str) -> str:
+        ok = await eyes.set_theme(theme)
+        if not ok:
+            return "Geçersiz tema. Kullanılabilir temalar: cyber, jarvis, kitt, matrix, anime, stealth, classic."
+        return f"Göz teması değiştirildi: {theme}"
+
+    mcp_registry.register(
+        "set_eye_theme",
+        "Zhilly'nin göz/vizör temasını değiştirir (cyber, jarvis, kitt, matrix, anime, stealth, classic).",
+        {
+            "type": "object",
+            "properties": {
+                "theme": {
+                    "type": "string",
+                    "enum": ["cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"],
+                },
+            },
+            "required": ["theme"],
+        },
+        _mcp_set_eye_theme,
+    )
+
     async def _eyes_state_sync() -> None:
         while True:
             eyes.set_state(sm.state)

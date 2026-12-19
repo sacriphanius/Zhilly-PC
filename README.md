@@ -204,6 +204,13 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - *"Pull invoice.pdf from Laptop Zhilly"* (`mesh_pull`)
   - *"Delete temp.log on Laptop Zhilly / Check CPU temperature on Desktop Zhilly"* (`mesh_exec`, `mesh_ask`)
 
+- **Eye & Visor Themes:**
+  - *"Switch eye theme to Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber"* (`set_eye_theme`)
+
+### Eye & Visor Themes & Cross-Distro Audio
+- **7 Live-Switchable Eye Themes:** Switch instantly between **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`), and **Classic Sprite** (`classic`) via **Right-Click -> Tema** or voice (`set_eye_theme`). Your selection is persisted in `~/.config/zhilly-pc/visor_theme.json`.
+- **Automatic PipeWire `--raw` Compatibility:** Automatically detects whether your Linux distro's `pw-cat` requires `--raw` (e.g., newer Ubuntu / Kali Linux with PipeWire 1.0.5+/1.2+) or omits it (PipeWire 1.0.0), preventing silent audio issues out of the box.
+
 ### Zhilly Mesh (LAN Architecture & Ports)
 Multiple Zhilly instances on the same local network can discover each other on demand and exchange messages, clipboard text, files (up to 25 MB), or full remote MCP tool commands:
 - **Zero-Polling On-Demand Discovery (UDP `47777`):** Nodes listen passively without periodic background broadcasts. A single UDP broadcast is sent only when you trigger a scan (`mesh_peers` or **Right-Click -> Zhilly Mesh -> Ağdaki Cihazları Tara**).
@@ -376,6 +383,13 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
   - *"Kopyaladığım metni / rapor.pdf dosyasını Laptop'a gönder"* (`mesh_send`)
   - *"Laptop'tan fatura.pdf dosyasını al"* (`mesh_pull`)
   - *"Laptop'taki gecici.log dosyasını sil / Masaüstündeki Zhilly'ye sistem sıcaklığını sor"* (`mesh_exec`, `mesh_ask`)
+
+- **Göz ve Vizör Temaları:**
+  - *"Göz temasını Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber yap"* (`set_eye_theme`)
+
+### Göz & Vizör Temaları ve Çoklu Dağıtım Ses Uyumluluğu
+- **7 Canlı Seçilebilir Göz Teması:** **Sağ Tık -> Tema** menüsünden veya sesli komutla (`set_eye_theme`) **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`) ve **Classic Sprite** (`classic`) temaları arasında anında geçiş yapabilirsiniz. Seçiminiz `~/.config/zhilly-pc/visor_theme.json` dosyasında saklanır.
+- **Otomatik PipeWire `--raw` Uyumluluğu:** Kurulduğu Linux dağıtımındaki `pw-cat` sürümünün `--raw` gerektirip gerektirmediğini (ör. yeni Ubuntu / Kali Linux PipeWire 1.0.5+/1.2+ ile PipeWire 1.0.0 farkı) otomatik algılar ve kurulum sonrası ses gelmeme sorununu ortadan kaldırır.
 
 ### Zhilly Mesh (Ağ Mimarisi ve Portlar)
 Aynı yerel ağdaki (LAN) birden fazla Zhilly cihazı yalnızca sen istediğinde birbirini keşfedip mesaj, pano, dosya (25 MB'a kadar) ve tam yetkili MCP komutları paylaşabilir:

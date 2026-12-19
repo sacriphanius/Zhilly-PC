@@ -11,6 +11,26 @@ from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, 
 from PyQt5.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QWidget
 
 POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
+THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
+
+VISOR_THEMES = [
+    ("cyber", "Cyber Visor"),
+    ("jarvis", "JARVIS / Arc Reactor"),
+    ("kitt", "KITT / Synthwave"),
+    ("matrix", "Matrix / Retro CRT"),
+    ("anime", "Anime / Kawaii Bot"),
+    ("stealth", "Stealth / Ghost"),
+    ("classic", "Classic Sprite"),
+]
+
+THEME_COLORS = {
+    "cyber": "#00f0ff",
+    "jarvis": "#38bdf8",
+    "kitt": "#ff2a2a",
+    "matrix": "#00ff66",
+    "anime": "#ff7eb6",
+    "stealth": "#cbd5e1",
+}
 
 EMOTION_COLORS = {
     "angry": "#ff2a6d",
@@ -41,6 +61,7 @@ class CyberVisorWidget(QWidget):
         self._transfer_until: float = 0.0
         self._thinking_label: str = "DÜŞÜNÜYOR"
         self._thinking_since: float = 0.0
+        self._theme: str = self._load_theme()
         self._drag_start: QPoint | None = None
         self._win_start: QPoint | None = None
         self._moved = False
@@ -71,6 +92,27 @@ class CyberVisorWidget(QWidget):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_tick)
         self._timer.start(33)
+
+    @staticmethod
+    def _load_theme() -> str:
+        if len(sys.argv) > 1 and sys.argv[1] in THEME_COLORS:
+            return sys.argv[1]
+        try:
+            data = json.loads(THEME_FILE.read_text(encoding="utf-8"))
+            t = str(data.get("theme") or "cyber").lower()
+            if t in THEME_COLORS:
+                return t
+        except Exception:
+            pass
+        return "cyber"
+
+    @staticmethod
+    def _save_theme(theme: str) -> None:
+        try:
+            THEME_FILE.parent.mkdir(parents=True, exist_ok=True)
+            THEME_FILE.write_text(json.dumps({"theme": theme}), encoding="utf-8")
+        except Exception:
+            pass
 
     def _stdin_reader(self) -> None:
         for line in sys.stdin:
@@ -119,6 +161,11 @@ class CyberVisorWidget(QWidget):
                 elif cmd == "activity_clear":
                     self._thinking_label = "DÜŞÜNÜYOR"
                     self._thinking_since = 0.0
+                elif cmd.startswith("theme:"):
+                    t_name = cmd.split(":", 1)[1].strip().lower()
+                    if t_name in THEME_COLORS:
+                        self._theme = t_name
+                        self._save_theme(t_name)
                 elif cmd in ("standby", "active_listen", "active_thinking", "active_speaking"):
                     if cmd == "active_thinking" and self._state != "active_thinking":
                         self._thinking_since = time.monotonic()
@@ -175,6 +222,13 @@ class CyberVisorWidget(QWidget):
         act_idle = menu.addAction(lbl_idle)
         act_term = menu.addAction("Terminali Gizle / Göster")
         act_hide = menu.addAction("Gözleri Gizle")
+        theme_menu = menu.addMenu("Tema")
+        theme_actions = {}
+        for key, title in VISOR_THEMES:
+            act = theme_menu.addAction(title)
+            act.setCheckable(True)
+            act.setChecked(self._theme == key)
+            theme_actions[act] = key
         mesh_menu = menu.addMenu("Zhilly Mesh (Ağ)")
         act_mesh_scan = mesh_menu.addAction("Ağdaki Cihazları Tara")
         act_mesh_name = mesh_menu.addAction("Cihaz Adını Değiştir...")
@@ -194,6 +248,12 @@ class CyberVisorWidget(QWidget):
         elif chosen == act_hide:
             print("HIDE", flush=True)
             QApplication.quit()
+        elif chosen in theme_actions:
+            t_key = theme_actions[chosen]
+            if t_key in THEME_COLORS:
+                self._theme = t_key
+                self._save_theme(t_key)
+            print(f"THEME_SET:{t_key}", flush=True)
         elif chosen == act_mesh_scan:
             print("MESH_SCAN", flush=True)
         elif chosen == act_mesh_name:
@@ -227,8 +287,8 @@ class CyberVisorWidget(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         t = time.monotonic()
 
-        base_hex = EMOTION_COLORS.get(self._emotion or "", "#00f0ff")
-        if self._state == "standby":
+        base_hex = EMOTION_COLORS.get(self._emotion or "", THEME_COLORS.get(self._theme, "#00f0ff"))
+        if self._state == "standby" and self._theme == "cyber":
             base_hex = "#38bdf8"
         neon = QColor(base_hex)
         glow = QColor(base_hex)
@@ -238,30 +298,35 @@ class CyberVisorWidget(QWidget):
         pad = 4
         br = 10
 
+        if self._theme != "stealth":
+            for alpha, width in ((55, 5.0), (220 if self._state != "standby" else 140, 2.0)):
+                c = QColor(neon)
+                c.setAlpha(alpha)
+                p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(Qt.NoBrush)
+                path = QPainterPath()
 
-        for alpha, width in ((55, 5.0), (220 if self._state != "standby" else 140, 2.0)):
-            c = QColor(neon)
-            c.setAlpha(alpha)
-            p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.setBrush(Qt.NoBrush)
-            path = QPainterPath()
+                path.moveTo(pad, pad + br)
+                path.lineTo(pad, pad)
+                path.lineTo(pad + br, pad)
 
-            path.moveTo(pad, pad + br)
-            path.lineTo(pad, pad)
-            path.lineTo(pad + br, pad)
+                path.moveTo(w - pad - br, pad)
+                path.lineTo(w - pad, pad)
+                path.lineTo(w - pad, pad + br)
 
-            path.moveTo(w - pad - br, pad)
-            path.lineTo(w - pad, pad)
-            path.lineTo(w - pad, pad + br)
+                path.moveTo(pad, h - pad - br)
+                path.lineTo(pad, h - pad)
+                path.lineTo(pad + br, h - pad)
 
-            path.moveTo(pad, h - pad - br)
-            path.lineTo(pad, h - pad)
-            path.lineTo(pad + br, h - pad)
+                path.moveTo(w - pad - br, h - pad)
+                path.lineTo(w - pad, h - pad)
+                path.lineTo(w - pad, h - pad - br)
+                p.drawPath(path)
 
-            path.moveTo(w - pad - br, h - pad)
-            path.lineTo(w - pad, h - pad)
-            path.lineTo(w - pad, h - pad - br)
-            p.drawPath(path)
+        if self._theme == "matrix":
+            p.setPen(QPen(QColor(0, 255, 102, 18), 1.0))
+            for sy in range(8, h - 6, 4):
+                p.drawLine(8, sy, w - 8, sy)
 
         cy = h / 2.0
         if self._transfer_pct is not None and t > self._transfer_until:
@@ -288,42 +353,15 @@ class CyberVisorWidget(QWidget):
             p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, header)
             return
 
-        if self._state == "standby":
-            if t < self._idle_peek_until:
-                dx = math.sin((self._idle_peek_until - t) * 7.0) * 6.0
-                for ex in (w * 0.34 + dx, w * 0.66 + dx):
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(glow)
-                    p.drawRoundedRect(QRectF(ex - 14, cy - 7, 28, 14), 6, 6)
-                    p.setBrush(neon)
-                    p.drawRoundedRect(QRectF(ex - 12, cy - 5, 24, 10), 4, 4)
-            else:
-                pulse = 110 + int(45 * math.sin(t * 2.0))
-                c = QColor(neon)
-                c.setAlpha(pulse)
-                for ex in (w * 0.34, w * 0.66):
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(glow)
-                    p.drawRoundedRect(QRectF(ex - 14, cy - 4, 28, 8), 4, 4)
-                    p.setBrush(c)
-                    p.drawRoundedRect(QRectF(ex - 12, cy - 2, 24, 4), 2, 2)
-
-        elif self._state == "active_listen":
-            blink = (t % 3.8) > 3.66
-            eh = 3.0 if blink else 18.0
-            for ex in (w * 0.34, w * 0.66):
-                p.setPen(Qt.NoPen)
-                p.setBrush(glow)
-                p.drawRoundedRect(QRectF(ex - 14, cy - eh / 2 - 2, 28, eh + 4), 7, 7)
-                p.setBrush(neon)
-                p.drawRoundedRect(QRectF(ex - 12, cy - eh / 2, 24, eh), 6, 6)
+        if self._state in ("standby", "active_listen"):
+            self._paint_standby_or_listen(p, t, w, h, cy, neon, glow)
 
         elif self._state == "active_thinking":
             elapsed = max(0, int(t - (self._thinking_since or t)))
             lbl = (self._thinking_label[:12] + "..") if len(self._thinking_label) > 14 else self._thinking_label
             bar_x, bar_y, bar_w, bar_h = 14.0, cy + 4.0, w - 28.0, 7.0
 
-            p.setPen(QPen(QColor("#00f0ff"), 1.0))
+            p.setPen(QPen(neon, 1.0))
             p.setBrush(QColor(11, 18, 32, 175))
             p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 3.5, 3.5)
 
@@ -331,14 +369,16 @@ class CyberVisorWidget(QWidget):
             pos_norm = 0.5 + 0.5 * math.sin(t * 4.2)
             px = bar_x + 1.0 + pos_norm * max(1.0, bar_w - pulse_w - 2.0)
 
+            c1 = QColor(neon)
+            c2 = QColor("#ff2a85") if self._theme in ("cyber", "anime") else QColor(neon).lighter(140)
             grad = QLinearGradient(px, bar_y, px + pulse_w, bar_y)
-            grad.setColorAt(0.0, QColor(0, 240, 255, 40))
-            grad.setColorAt(0.35, QColor(0, 240, 255, 235))
-            grad.setColorAt(0.65, QColor(255, 42, 133, 235))
-            grad.setColorAt(1.0, QColor(255, 42, 133, 40))
+            grad.setColorAt(0.0, QColor(c1.red(), c1.green(), c1.blue(), 40))
+            grad.setColorAt(0.35, QColor(c1.red(), c1.green(), c1.blue(), 235))
+            grad.setColorAt(0.65, QColor(c2.red(), c2.green(), c2.blue(), 235))
+            grad.setColorAt(1.0, QColor(c2.red(), c2.green(), c2.blue(), 40))
 
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(255, 42, 133, 55))
+            p.setBrush(QColor(c2.red(), c2.green(), c2.blue(), 55))
             p.drawRoundedRect(QRectF(px - 2, bar_y - 1.5, pulse_w + 4, bar_h + 3), 4, 4)
             p.setBrush(grad)
             p.drawRoundedRect(QRectF(px, bar_y + 1, pulse_w, bar_h - 2), 2.5, 2.5)
@@ -348,23 +388,216 @@ class CyberVisorWidget(QWidget):
             p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, f"{lbl} {elapsed}s")
 
         else:
-            num_bars = 13
-            bar_w = 4.0
-            gap = 4.0
-            total_w = num_bars * bar_w + (num_bars - 1) * gap
-            start_x = (w - total_w) / 2.0
-            mid = (num_bars - 1) / 2.0
-            lvl = max(0.38, self._smooth_level)
-            p.setPen(Qt.NoPen)
-            for i in range(num_bars):
-                dist_norm = 1.0 - abs(i - mid) / (mid + 0.5)
-                wave = 0.45 + 0.55 * abs(math.sin(t * 14.0 + i * 0.85))
-                bh = max(4.0, 36.0 * dist_norm * lvl * wave)
-                bx = start_x + i * (bar_w + gap)
+            self._paint_speaking_theme(p, t, w, h, cy, neon, glow)
+
+    def _paint_standby_or_listen(self, p: QPainter, t: float, w: int, h: int, cy: float, neon: QColor, glow: QColor) -> None:
+        is_standby = self._state == "standby"
+        peeking = is_standby and t < self._idle_peek_until
+        blink = (not is_standby) and (t % 3.8) > 3.66
+
+        if self._theme == "jarvis":
+            cx = w / 2.0
+            rings = ((12.0, 28.0),) if is_standby and not peeking else ((10.0, 55.0), (17.0, -40.0))
+            for idx, (r, spd) in enumerate(rings):
+                c = QColor(neon)
+                if is_standby:
+                    c.setAlpha(130 + int(50 * math.sin(t * 2.0)))
+                p.setPen(QPen(c if idx == 0 else glow, 2.0, Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
+                angle = int((t * spd) % 360) * 16
+                p.drawArc(QRectF(cx - r, cy - r, r * 2, r * 2), angle, 270 * 16)
+            return
+
+        if self._theme == "kitt":
+            if is_standby and not peeking:
+                pulse = 100 + int(55 * math.sin(t * 2.2))
+                c = QColor(neon)
+                c.setAlpha(pulse)
+                p.setPen(Qt.NoPen)
                 p.setBrush(glow)
-                p.drawRoundedRect(QRectF(bx - 1, cy - bh / 2 - 1, bar_w + 2, bh + 2), 2.5, 2.5)
+                p.drawRoundedRect(QRectF(24, cy - 3, w - 48, 6), 3, 3)
+                p.setBrush(c)
+                p.drawRoundedRect(QRectF(26, cy - 1.5, w - 52, 3), 1.5, 1.5)
+            else:
+                sx = w * 0.5 + math.sin(t * 3.0) * (w * 0.25)
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawRoundedRect(QRectF(sx - 18, cy - 5, 36, 10), 4, 4)
                 p.setBrush(neon)
-                p.drawRoundedRect(QRectF(bx, cy - bh / 2, bar_w, bh), 2, 2)
+                p.drawRoundedRect(QRectF(sx - 14, cy - 3, 28, 6), 3, 3)
+            return
+
+        if self._theme == "matrix":
+            eh = 4.0 if (is_standby and not peeking) or blink else 16.0
+            dx = math.sin((self._idle_peek_until - t) * 7.0) * 6.0 if peeking else 0.0
+            p.setPen(Qt.NoPen)
+            for ex in (w * 0.34 + dx, w * 0.66 + dx):
+                p.setBrush(glow)
+                p.drawRect(QRectF(ex - 13, cy - eh / 2 - 1, 26, eh + 2))
+                p.setBrush(neon)
+                p.drawRect(QRectF(ex - 11, cy - eh / 2, 22, eh))
+            return
+
+        if self._theme == "anime":
+            dx = math.sin((self._idle_peek_until - t) * 7.0) * 5.0 if peeking else 0.0
+            if is_standby and not peeking:
+                p.setPen(QPen(neon, 2.2, Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
+                for ex in (w * 0.32, w * 0.68):
+                    p.drawArc(QRectF(ex - 9, cy - 4, 18, 10), 15 * 16, 150 * 16)
+            else:
+                eh = 3.0 if blink else 18.0
+                p.setPen(Qt.NoPen)
+                for ex in (w * 0.32 + dx, w * 0.68 + dx):
+                    p.setBrush(glow)
+                    p.drawEllipse(QRectF(ex - 11, cy - eh / 2 - 2, 22, eh + 4))
+                    p.setBrush(neon)
+                    p.drawEllipse(QRectF(ex - 9, cy - eh / 2, 18, eh))
+                    if eh > 6.0:
+                        p.setBrush(QColor("#ffffff"))
+                        p.drawEllipse(QRectF(ex - 5, cy - eh / 2 + 2, 5, 5))
+                        p.setBrush(QColor(255, 105, 180, 70))
+                        p.drawEllipse(QRectF(ex - 8, cy + 7, 16, 5))
+            return
+
+        if self._theme == "stealth":
+            r = 2.5 if is_standby and not peeking else 4.0
+            if blink:
+                r = 1.5
+            c = QColor(neon)
+            c.setAlpha((100 + int(50 * math.sin(t * 2.0))) if is_standby else 200)
+            p.setPen(Qt.NoPen)
+            p.setBrush(c)
+            for ex in (w * 0.38, w * 0.62):
+                p.drawEllipse(QRectF(ex - r, cy - r, r * 2, r * 2))
+            return
+
+        if peeking:
+            dx = math.sin((self._idle_peek_until - t) * 7.0) * 6.0
+            for ex in (w * 0.34 + dx, w * 0.66 + dx):
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawRoundedRect(QRectF(ex - 14, cy - 7, 28, 14), 6, 6)
+                p.setBrush(neon)
+                p.drawRoundedRect(QRectF(ex - 12, cy - 5, 24, 10), 4, 4)
+        elif is_standby:
+            pulse = 110 + int(45 * math.sin(t * 2.0))
+            c = QColor(neon)
+            c.setAlpha(pulse)
+            for ex in (w * 0.34, w * 0.66):
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawRoundedRect(QRectF(ex - 14, cy - 4, 28, 8), 4, 4)
+                p.setBrush(c)
+                p.drawRoundedRect(QRectF(ex - 12, cy - 2, 24, 4), 2, 2)
+        else:
+            eh = 3.0 if blink else 18.0
+            for ex in (w * 0.34, w * 0.66):
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawRoundedRect(QRectF(ex - 14, cy - eh / 2 - 2, 28, eh + 4), 7, 7)
+                p.setBrush(neon)
+                p.drawRoundedRect(QRectF(ex - 12, cy - eh / 2, 24, eh), 6, 6)
+
+    def _paint_speaking_theme(self, p: QPainter, t: float, w: int, h: int, cy: float, neon: QColor, glow: QColor) -> None:
+        lvl = max(0.38, self._smooth_level)
+        if self._theme == "jarvis":
+            cx = w / 2.0
+            for idx, (base_r, spd) in enumerate(((10.0, 120.0), (16.0, -90.0), (22.0, 60.0))):
+                r = base_r + idx * 1.5 * lvl * abs(math.sin(t * 9.0 + idx))
+                p.setPen(QPen(neon if idx != 1 else glow, 2.2 - idx * 0.4, Qt.SolidLine, Qt.RoundCap))
+                p.setBrush(Qt.NoBrush)
+                angle = int((t * spd) % 360) * 16
+                p.drawArc(QRectF(cx - r, cy - r, r * 2, r * 2), angle, 250 * 16)
+            return
+
+        if self._theme == "kitt":
+            segs = 11
+            bw, gap = 7.0, 3.0
+            total_w = segs * bw + (segs - 1) * gap
+            sx = (w - total_w) / 2.0
+            mid = (segs - 1) / 2.0
+            p.setPen(Qt.NoPen)
+            for i in range(segs):
+                d = abs(i - mid) / mid
+                amp = max(0.15, lvl * (0.55 + 0.45 * abs(math.sin(t * 15.0 + i * 0.7))))
+                if (1.0 - d) <= amp + 0.15:
+                    bh = max(5.0, 30.0 * (1.0 - d * 0.55) * amp)
+                    bx = sx + i * (bw + gap)
+                    p.setBrush(glow)
+                    p.drawRect(QRectF(bx - 1, cy - bh / 2 - 1, bw + 2, bh + 2))
+                    p.setBrush(QColor("#ff7b00") if i == int(mid) else neon)
+                    p.drawRect(QRectF(bx, cy - bh / 2, bw, bh))
+            return
+
+        if self._theme == "matrix":
+            cols = 13
+            bw, gap = 5.0, 3.0
+            total_w = cols * bw + (cols - 1) * gap
+            sx = (w - total_w) / 2.0
+            mid = (cols - 1) / 2.0
+            p.setPen(Qt.NoPen)
+            for i in range(cols):
+                dist_norm = 1.0 - abs(i - mid) / (mid + 0.5)
+                blocks = max(1, int(round(5 * dist_norm * lvl * (0.5 + 0.5 * abs(math.sin(t * 13.0 + i))))))
+                bx = sx + i * (bw + gap)
+                for b in range(blocks):
+                    by = cy + 16.0 - (b + 1) * 6.0
+                    p.setBrush(glow)
+                    p.drawRect(QRectF(bx - 0.5, by - 0.5, bw + 1, 4.5))
+                    p.setBrush(neon)
+                    p.drawRect(QRectF(bx, by, bw, 3.5))
+            return
+
+        if self._theme == "anime":
+            for ex in (w * 0.30, w * 0.70):
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawEllipse(QRectF(ex - 11, cy - 11, 22, 22))
+                p.setBrush(neon)
+                p.drawEllipse(QRectF(ex - 9, cy - 9, 18, 18))
+                p.setBrush(QColor("#ffffff"))
+                p.drawEllipse(QRectF(ex - 5, cy - 6, 5, 5))
+                p.setBrush(QColor(255, 105, 180, 90))
+                p.drawEllipse(QRectF(ex - 8, cy + 7, 16, 5))
+            mouth_h = 4.0 + 14.0 * lvl * abs(math.sin(t * 14.0))
+            p.setBrush(neon)
+            p.drawRoundedRect(QRectF(w * 0.5 - 7, cy + 3 - mouth_h / 2, 14, mouth_h), 5, 5)
+            return
+
+        if self._theme == "stealth":
+            p.setPen(QPen(neon, 1.8, Qt.SolidLine, Qt.RoundCap))
+            path = QPainterPath()
+            pts = 20
+            sx = 18.0
+            span = w - 36.0
+            for i in range(pts + 1):
+                px = sx + span * (i / pts)
+                env = math.sin(math.pi * (i / pts))
+                py = cy + math.sin(t * 16.0 + i * 0.9) * (14.0 * lvl * env)
+                if i == 0:
+                    path.moveTo(px, py)
+                else:
+                    path.lineTo(px, py)
+            p.drawPath(path)
+            return
+
+        num_bars = 13
+        bar_w = 4.0
+        gap = 4.0
+        total_w = num_bars * bar_w + (num_bars - 1) * gap
+        start_x = (w - total_w) / 2.0
+        mid = (num_bars - 1) / 2.0
+        p.setPen(Qt.NoPen)
+        for i in range(num_bars):
+            dist_norm = 1.0 - abs(i - mid) / (mid + 0.5)
+            wave = 0.45 + 0.55 * abs(math.sin(t * 14.0 + i * 0.85))
+            bh = max(4.0, 36.0 * dist_norm * lvl * wave)
+            bx = start_x + i * (bar_w + gap)
+            p.setBrush(glow)
+            p.drawRoundedRect(QRectF(bx - 1, cy - bh / 2 - 1, bar_w + 2, bh + 2), 2.5, 2.5)
+            p.setBrush(neon)
+            p.drawRoundedRect(QRectF(bx, cy - bh / 2, bar_w, bh), 2, 2)
 
 
 def main() -> None:
