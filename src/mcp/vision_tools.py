@@ -377,6 +377,119 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
 
         return f"Desteklenmeyen screen_record eylemi: {action}"
 
+    def _dms_to_deg(vals, ref: str) -> float | None:
+        try:
+            d, m, s = [float(x) for x in vals]
+            deg = d + m / 60.0 + s / 3600.0
+            return -deg if ref in ("S", "W") else deg
+        except Exception:
+            return None
+
+    def read_exif(path: str) -> str:
+        from PIL import ExifTags, Image
+
+        target = guard.check_path(path) if guard else Path(path).expanduser().resolve()
+        if not target.is_file():
+            return f"Dosya bulunamadı: {target}"
+
+        img = Image.open(target)
+        info_out: dict = {
+            "file": str(target),
+            "format": img.format,
+            "size": f"{img.width}x{img.height}",
+            "device": {},
+            "datetime": {},
+            "camera_settings": {},
+            "gps": {},
+            "hidden_messages": {},
+            "warnings": [],
+        }
+
+        msg_tags = {
+            "UserComment", "ImageDescription", "Artist", "Copyright",
+            "XPComment", "XPTitle", "XPSubject", "XPAuthor",
+        }
+
+        for k, v in (img.info or {}).items():
+            if k in ("icc_profile", "exif", "photoshop", "xmp"):
+                continue
+            val = v.decode("utf-8", errors="replace").strip() if isinstance(v, bytes) else str(v).strip()
+            if val:
+                info_out["hidden_messages"][f"info.{k}"] = val[:1000]
+
+        exif = img.getexif()
+        if exif:
+            for tag_id, val in exif.items():
+                name = ExifTags.TAGS.get(tag_id, str(tag_id))
+                if name in ("Make", "Model", "LensModel", "Software"):
+                    info_out["device"][name] = str(val).strip()
+                elif name in ("DateTimeOriginal", "DateTime", "DateTimeDigitized"):
+                    info_out["datetime"][name] = str(val).strip()
+                elif name in msg_tags:
+                    if isinstance(val, bytes):
+                        txt = val.replace(b"\x00", b"").decode("utf-8", errors="replace").strip()
+                    else:
+                        txt = str(val).strip()
+                    if txt and txt.upper() != "ASCII":
+                        info_out["hidden_messages"][name] = txt[:1000]
+
+            try:
+                exif_ifd = exif.get_ifd(ExifTags.IFD.Exif)
+                for tag_id, val in exif_ifd.items():
+                    name = ExifTags.TAGS.get(tag_id, str(tag_id))
+                    if name in ("DateTimeOriginal", "DateTimeDigitized", "OffsetTimeOriginal"):
+                        info_out["datetime"][name] = str(val).strip()
+                    elif name in ("ISOSpeedRatings", "FNumber", "ExposureTime", "FocalLength", "Flash"):
+                        info_out["camera_settings"][name] = str(val)
+                    elif name == "LensModel":
+                        info_out["device"]["LensModel"] = str(val).strip()
+                    elif name == "UserComment":
+                        raw = val[8:] if isinstance(val, bytes) and val.startswith((b"ASCII\x00\x00\x00", b"UNICODE\x00")) else val
+                        txt = raw.replace(b"\x00", b"").decode("utf-8", errors="replace").strip() if isinstance(raw, bytes) else str(raw).strip()
+                        if txt:
+                            info_out["hidden_messages"]["UserComment"] = txt[:1000]
+            except Exception:
+                pass
+
+            try:
+                gps_ifd = exif.get_ifd(ExifTags.IFD.GPSInfo)
+                if gps_ifd:
+                    gps_map = {ExifTags.GPSTAGS.get(k, str(k)): v for k, v in gps_ifd.items()}
+                    lat = _dms_to_deg(gps_map.get("GPSLatitude"), gps_map.get("GPSLatitudeRef", "N"))
+                    lon = _dms_to_deg(gps_map.get("GPSLongitude"), gps_map.get("GPSLongitudeRef", "E"))
+                    if lat is not None and lon is not None:
+                        info_out["gps"] = {
+                            "latitude": round(lat, 6),
+                            "longitude": round(lon, 6),
+                            "maps_url": f"https://maps.google.com/?q={lat:.6f},{lon:.6f}",
+                        }
+                        info_out["warnings"].append("Fotoğrafta GPS konum bilgisi mevcut!")
+            except Exception:
+                pass
+
+        if info_out["hidden_messages"]:
+            info_out["warnings"].append("Fotoğrafın metadata/EXIF alanlarında eklenmiş metin veya mesaj tespit edildi!")
+
+        return json.dumps(info_out, ensure_ascii=False)
+
+    def strip_exif(path: str, output_path: str = "") -> str:
+        from PIL import Image
+
+        src = guard.check_path(path) if guard else Path(path).expanduser().resolve()
+        if not src.is_file():
+            return f"Dosya bulunamadı: {src}"
+        dst = (
+            guard.check_path(output_path) if (output_path and guard)
+            else Path(output_path).expanduser().resolve() if output_path
+            else src.with_name(f"{src.stem}_clean{src.suffix}")
+        )
+        img = Image.open(src)
+        clean = Image.new(img.mode, img.size)
+        data_fn = getattr(img, "get_flattened_data", img.getdata)
+        clean.putdata(list(data_fn()))
+        clean.save(dst)
+        return f"EXIF ve gömülü metadata temizlendi: {dst}"
+
     registry.register(
         "capture_screen",
         "Tam ekran veya aktif pencerenin tek kare görüntüsünü alır.",
@@ -474,3 +587,32 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         },
         screen_record,
     )
+    registry.register(
+        "read_exif",
+        "Fotoğrafın EXIF bilgilerini (GPS konum, tarih/saat, cihaz, çekim ayarları) okur; metadata içinde gizlenmiş/eklenmiş metin veya mesaj varsa uyarır ve okur.",
+        {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+        read_exif,
+    )
+    registry.register(
+        "strip_exif",
+        "Fotoğraftaki tüm EXIF, GPS konum ve gömülü metadata mesajlarını temizleyip güvenli kopyasını kaydeder.",
+        {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "output_path": {"type": "string"},
+            },
+            "required": ["path"],
+        },
+        strip_exif,
+    )
+
+    async def cleanup_recording() -> None:
+        if rec_state["proc"] is not None and rec_state["proc"].returncode is None:
+            await screen_record("stop")
+
+    return cleanup_recording

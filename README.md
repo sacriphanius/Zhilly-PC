@@ -67,6 +67,8 @@
   - `drag_mouse`, `draw_sketch` & `draw_path`: Drag the mouse between coordinates, extract line-art/edge strokes from any image to sketch it on a canvas (e.g. Krita), or draw custom coordinate paths.
   - `krita_studio`, `krita_convert` & `krita_shortcut` (`src/mcp/krita_tools.py`, `krita_plugin/`): Control Krita via a local Python bridge plugin (new canvas, layers, SVG vector layers from images, export), batch-convert `.kra` files via CLI, and trigger brush/eraser/undo/mirror shortcuts by voice.
   - `screen_record`: One-command screen+audio (`.mp4`) or audio-only (`.mp3`) recording (`start_video`, `start_audio`, `stop`, `status` via `ffmpeg`).
+  - `video_edit`, `video_remove_silence`, `video_merge` & `video_subtitle` (`src/mcp/video_tools.py`): Background FFmpeg video studio — auto jump-cut silence removal, 9:16 Shorts conversion, studio audio enhancement, sensitive region blurring, logo watermarks, thumbnails/GIFs, trimming/merging, and `.srt` subtitle generation/burning.
+  - `read_exif` & `strip_exif`: Inspect photo EXIF metadata (GPS location, device, timestamp, camera settings), detect & warn about hidden embedded comments/messages, or strip metadata before sharing.
   - `capture_camera`: Single-frame webcam snapshot (`ffmpeg`).
 - **Web Search & Page Reader (`src/mcp/web_tools.py`):**
   - `search_web_links`: DuckDuckGo and YouTube (`yt-dlp`) numbered title + URL search.
@@ -115,6 +117,69 @@ zilli-wake     # Send SIGUSR1 to wake a running Zhilly instance (bind to Super+Z
 zilli-service start|stop|status|enable  # Optional systemd --user background service control
 ```
 
+### Example Voice Commands
+*(Zhilly also understands natural everyday phrasing; you don't have to use these exact commands.)*
+
+- **System, Files & Documents:**
+  - *"Show system status and CPU/RAM temperatures"* (`system_info`, `process_tools`)
+  - *"List files on my Desktop / Create a folder named projects"* (`file_ops`)
+  - *"Find PDF files containing 'invoice' and summarize them"* (`find_docs`, `read_document`)
+  - *"List Bluetooth devices and connect my headphones"* (`bluetooth_ops`)
+  - *"Check git status and recent commits"* (`git_ops`)
+  - *"Go to sleep / Enter standby"* (`enter_sleep`)
+
+- **Desktop, Windows, Media & Ambient Audio:**
+  - *"Open Firefox / Focus VS Code / Minimize all windows"* (`window_app`)
+  - *"Increase volume / Mute / Next track / What's playing?"* (`audio_media`)
+  - *"Play relaxing rain / lo-fi / fireplace ambient sound"* (`ambient_audio`)
+  - *"Download this YouTube video as MP3"* (`media_download`)
+  - *"Switch to work mode / game mode / break mode"* (`run_scene`)
+  - *"Switch to dark theme / Lock the screen"* (`kde_control`, `power_session`)
+
+- **Screen, Camera, Recording & EXIF:**
+  - *"What's on my screen? / Read the right side of the screen"* (`capture_screen`, `read_screen`)
+  - *"Click on 'Submit' / Scroll down"* (`click_text`, `window_app`)
+  - *"Start screen recording / Start audio recording / Stop recording"* (`screen_record`)
+  - *"Take a photo with the camera and describe it"* (`capture_camera`)
+  - *"Read the EXIF metadata of photo.jpg and warn me if there's any hidden text"* (`read_exif`)
+  - *"Strip all EXIF metadata from photo.jpg"* (`strip_exif`)
+
+- **Krita & AI Drawing:**
+  - *"Draw a minimalist cyberpunk sketch on screen"* (`draw_sketch`, `draw_path`)
+  - *"Open Krita, create a 1920x1080 canvas, add a layer, and draw a portrait"* (`krita_studio`)
+  - *"Convert this Krita file to PNG"* (`krita_convert`)
+  - *"Press undo / brush / eraser shortcut in Krita"* (`krita_shortcut`)
+
+- **Video Studio (FFmpeg & Whisper):**
+  - *"Remove silent parts from video.mp4"* (`video_remove_silence`)
+  - *"Trim video.mp4 from 00:10 to 00:45 / Speed it up 1.5x"* (`video_edit`)
+  - *"Convert video.mp4 into vertical 9:16 Shorts format"* (`video_edit`)
+  - *"Generate Turkish subtitles for video.mp4 and translate them to English"* (`video_subtitle`)
+  - *"Burn subtitles into video.mp4 / Extract thumbnail / Create a GIF"* (`video_edit`)
+  - *"Merge part1.mp4 and part2.mp4"* (`video_merge`)
+
+- **Web, Exchange Rates & Translation:**
+  - *"Search the web for latest Linux kernel news"* (`search_web_links`, `fetch_page_text`)
+  - *"Read the page currently open in my browser"* (`read_current_page`)
+  - *"How much is 1 USD and 1 EUR in TRY right now?"* (`rate_lookup`)
+
+- **Notes, Reminders & Long-Term Memory:**
+  - *"Add 'Buy coffee' to my notes / Read my notes"* (`notes_ops`)
+  - *"Remind me to check the server in 20 minutes"* (`set_reminder`)
+  - *"Remember that my favorite IDE is VS Code / What do you remember about me?"* (`memory_ops`)
+
+- **Gaming Mode (DualShock 2 / PCSX2):**
+  - *"Enter game mode / Activate God of War profile"* (`game_mode`, `game_profile`)
+  - *"Press Cross / Circle / R1 / Hold L2 for 2 seconds"* (`game_input`)
+  - *"Exit game mode"* (`game_mode`)
+
+- **Blue Team, Privacy & Security Audits:**
+  - *"Check if this URL / file is safe"* (`url_safety`, `file_safety`)
+  - *"Show suspicious network connections / Isolate this IP"* (`net_audit`, `network_quarantine`)
+  - *"Summarize capture.pcap / Look up CVE-2024-XXXX"* (`pcap_summary`, `cve_lookup`)
+  - *"Audit strings in binary.bin / Check persistence services / Check privacy exposure"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
+  - *"Decode this Base64 / Hex string"* (`decode_helper`)
+
 ---
 
 <a name="türkçe"></a>
@@ -157,6 +222,8 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - `drag_mouse`, `draw_sketch` & `draw_path`: Fare sürükleme, verilen görselin kenar/çizgi hatlarını çıkarıp Krita gibi bir tuvalde eskiz çizme veya koordinat yollarıyla şekil çizme.
   - `krita_studio`, `krita_convert` & `krita_shortcut` (`src/mcp/krita_tools.py`, `krita_plugin/`): Krita Python köprü eklentisiyle yeni tuval açma, katman ekleme, görselden SVG vektör katmanı oluşturma, dışa aktarma, CLI ile `.kra` dönüştürme ve fırça/silgi/geri al/ayna kısayollarını sesle yönetme.
   - `screen_record`: Tek komutla ekran+ses (`.mp4`) veya yalnızca ses (`.mp3`) kaydı başlatma, durdurma ve durum sorgulama (`ffmpeg`).
+  - `video_edit`, `video_remove_silence`, `video_merge` & `video_subtitle` (`src/mcp/video_tools.py`): Arka planda FFmpeg video kurgu stüdyosu — otomatik sessizlik kesme (jump-cut), 9:16 Shorts dönüşümü, stüdyo ses temizleme, hassas bölge bulanıklaştırma, logo filigran, kapak karesi/GIF, kesme/birleştirme ve `.srt` altyazı üretme/gömme.
+  - `read_exif` & `strip_exif`: Fotoğrafın EXIF bilgilerini (GPS konum, cihaz, tarih/saat, çekim ayarları) okur, gömülü gizli metin/mesaj varsa uyarır ve paylaşmadan önce metadata temizler.
   - `capture_camera`: `ffmpeg` ile tek kare webcam görüntüsü.
 - **Web Arama & Çeviri (`src/mcp/web_tools.py`):**
   - `search_web_links` (DuckDuckGo / YouTube), `fetch_page_text`, `read_current_page` (açık tarayıcı sekmesindeki siteyi dil fark etmeksizin alıp çeviri/özetleme) ve `rate_lookup` (anlık döviz & kripto kur çevirisi).
@@ -203,3 +270,66 @@ zilli -x -w    # Göz penceresi kapalı + "zilli" sesli uyandırma
 zilli-wake     # Çalışan Zhilly'yi dışarıdan uyandırır (KDE Super+Z kısayolu için)
 zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka plan servisi kontrolü
 ```
+
+### Örnek Sesli Komutlar
+*(Günlük konuşma şeklinize göre de emirlerinizi alır; bu komutları birebir kullanmak şart değildir.)*
+
+- **Sistem, Dosyalar ve Belgeler:**
+  - *"Sistem durumunu ve işlemci/RAM sıcaklıklarını göster"* (`system_info`, `process_tools`)
+  - *"Masaüstündeki dosyaları listele / 'projeler' adında klasör aç"* (`file_ops`)
+  - *"İçinde 'fatura' geçen PDF dosyalarını bul ve özetle"* (`find_docs`, `read_document`)
+  - *"Bluetooth cihazlarını listele ve kulaklığıma bağlan"* (`bluetooth_ops`)
+  - *"Git durumunu ve son commit'leri kontrol et"* (`git_ops`)
+  - *"Beklemeye geç / Uyku moduna al"* (`enter_sleep`)
+
+- **Masaüstü, Pencereler, Medya ve Ortam Sesleri:**
+  - *"Firefox'u aç / VS Code'u öne getir / Tüm pencereleri küçült"* (`window_app`)
+  - *"Sesi artır / Sesi kapat / Sonraki şarkıya geç / Şu an ne çalıyor?"* (`audio_media`)
+  - *"Rahatlatıcı yağmur / lo-fi / şömine ortam sesi aç"* (`ambient_audio`)
+  - *"Bu YouTube videosunu MP3 olarak indir"* (`media_download`)
+  - *"Çalışma moduna / Oyun moduna / Mola moduna geç"* (`run_scene`)
+  - *"Karanlık temaya geç / Ekranı kilitle"* (`kde_control`, `power_session`)
+
+- **Ekran, Kamera, Kayıt ve EXIF:**
+  - *"Ekranda ne var? / Ekranın sağ tarafını oku"* (`capture_screen`, `read_screen`)
+  - *"'Gönder' butonuna tıkla / Sayfayı aşağı kaydır"* (`click_text`, `window_app`)
+  - *"Ekran kaydı başlat / Ses kaydı başlat / Kaydı durdur"* (`screen_record`)
+  - *"Kameradan fotoğraf çek ve ne gördüğünü anlat"* (`capture_camera`)
+  - *"foto.jpg dosyasının EXIF bilgilerini oku, içinde gizli metin varsa beni uyar"* (`read_exif`)
+  - *"foto.jpg dosyasının tüm EXIF verilerini temizle"* (`strip_exif`)
+
+- **Krita ve Yapay Zeka Çizimi:**
+  - *"Ekrana minimalist bir cyberpunk eskiz çiz"* (`draw_sketch`, `draw_path`)
+  - *"Krita'yı aç, 1920x1080 tuval oluştur, yeni katman ekle ve bir portre çiz"* (`krita_studio`)
+  - *"Bu Krita dosyasını PNG'ye dönüştür"* (`krita_convert`)
+  - *"Krita'da geri al / fırça / silgi kısayoluna bas"* (`krita_shortcut`)
+
+- **Video Stüdyosu (FFmpeg ve Whisper):**
+  - *"video.mp4 içindeki sessiz kısımları kesip temizle"* (`video_remove_silence`)
+  - *"video.mp4 dosyasını 00:10 ile 00:45 arasından kırp / 1.5x hızlandır"* (`video_edit`)
+  - *"video.mp4 dosyasını dikey 9:16 Shorts formatına çevir"* (`video_edit`)
+  - *"video.mp4 için Türkçe altyazı üret ve İngilizceye çevir"* (`video_subtitle`)
+  - *"Altyazıyı videoya göm / Küçük resim çıkar / GIF yap"* (`video_edit`)
+  - *"bolum1.mp4 ve bolum2.mp4 dosyalarını birleştir"* (`video_merge`)
+
+- **Web, Döviz Kuru ve Çeviri:**
+  - *"İnternette güncel Linux çekirdeği haberlerini ara"* (`search_web_links`, `fetch_page_text`)
+  - *"Tarayıcıda şu an açık olan sayfayı oku"* (`read_current_page`)
+  - *"Şu an 1 Dolar ve 1 Euro kaç TL?"* (`rate_lookup`)
+
+- **Notlar, Hatırlatıcılar ve Kalıcı Hafıza:**
+  - *"Notlarıma 'Kahve al' ekle / Notlarımı oku"* (`notes_ops`)
+  - *"20 dakika sonra sunucuyu kontrol etmemi hatırlat"* (`set_reminder`)
+  - *"Favori editörümün VS Code olduğunu hatırla / Hakkımda neler hatırlıyorsun?"* (`memory_ops`)
+
+- **Oyun Modu (DualShock 2 / PCSX2):**
+  - *"Oyun moduna geç / God of War profilini yükle"* (`game_mode`, `game_profile`)
+  - *"Çarpı'ya / Yuvarlak'a / R1'e bas / L2'ye 2 saniye basılı tut"* (`game_input`)
+  - *"Oyun modundan çık"* (`game_mode`)
+
+- **Mavi Takım, Gizlilik ve Güvenlik Denetimi:**
+  - *"Bu URL / dosya güvenli mi kontrol et"* (`url_safety`, `file_safety`)
+  - *"Şüpheli ağ bağlantılarını göster / Bu IP'yi karantinaya al"* (`net_audit`, `network_quarantine`)
+  - *"capture.pcap dosyasını özetle / CVE-2024-XXXX zafiyetini araştır"* (`pcap_summary`, `cve_lookup`)
+  - *"binary.bin içindeki metinleri tara / Başlangıç servislerini denetle / Gizlilik sızıntısı kontrolü yap"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
+  - *"Bu Base64 / Hex metnini çöz"* (`decode_helper`)

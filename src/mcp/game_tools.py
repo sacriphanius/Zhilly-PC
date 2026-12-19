@@ -148,12 +148,14 @@ def register_game_tools(registry: McpRegistry) -> None:
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
             )
             await p_down.wait()
-            await asyncio.sleep(hold)
-            p_up = await asyncio.create_subprocess_exec(
-                "xdotool", "keyup", resolved,
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-            )
-            await p_up.wait()
+            try:
+                await asyncio.sleep(hold)
+            finally:
+                p_up = await asyncio.create_subprocess_exec(
+                    "xdotool", "keyup", resolved,
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                )
+                await p_up.wait()
             if wait > 0:
                 await asyncio.sleep(wait)
             executed.append(f"{resolved}({hold:.2f}s)")

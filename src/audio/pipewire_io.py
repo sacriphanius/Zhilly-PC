@@ -88,6 +88,8 @@ class PipeWireAudio:
                         break
                     except (BrokenPipeError, ConnectionResetError, OSError):
                         self._play_proc = None
+            if self._play_queue.empty():
+                self.playback_level = 0.0
 
     async def write_playback(self, pcm_bytes: bytes) -> None:
         self._ensure_worker()

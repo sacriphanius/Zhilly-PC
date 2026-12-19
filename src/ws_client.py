@@ -23,6 +23,7 @@ from mcp.notes_tools import register_notes_tools
 from mcp.registry import McpRegistry
 from mcp.security_tools import register_security_tools
 from mcp.system_tools import register_system_tools
+from mcp.video_tools import register_video_tools
 from mcp.vision_tools import register_vision_tools
 from mcp.web_tools import register_web_tools
 from security.guard import SecurityGuard
@@ -102,13 +103,14 @@ async def run_voice_session(
     jobs = JobManager(on_complete=_on_job_complete)
     mcp_registry = McpRegistry()
     register_system_tools(mcp_registry, guard, jobs, sm)
+    register_video_tools(mcp_registry, guard, jobs)
     register_desktop_tools(mcp_registry, jobs)
     register_game_tools(mcp_registry)
     register_krita_tools(mcp_registry, guard)
     register_memory_tools(mcp_registry)
     register_notes_tools(mcp_registry)
     register_security_tools(mcp_registry, guard)
-    register_vision_tools(mcp_registry, guard)
+    cleanup_recording = register_vision_tools(mcp_registry, guard)
     register_web_tools(mcp_registry)
 
     wake_detector = WakeWordDetector(sample_rate=16000) if wake_word else None
@@ -476,6 +478,11 @@ async def run_voice_session(
         usb_task.cancel()
         if sync_task:
             sync_task.cancel()
+        if cleanup_recording is not None:
+            try:
+                await cleanup_recording()
+            except Exception:
+                pass
         await eyes.stop()
         await audio.close()
         codec.close()

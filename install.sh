@@ -8,7 +8,7 @@ if command -v apt >/dev/null 2>&1; then
     sudo apt update
     sudo apt install -y \
         python3 python3-pip python3-tk python3-pil python3-pyqt5 \
-        pipewire-bin libopus0 wmctrl xdotool scrot \
+        pipewire-bin libopus0 wmctrl xdotool xclip scrot \
         tesseract-ocr tesseract-ocr-tur libnotify-bin \
         playerctl mpv ffmpeg poppler-utils lm-sensors curl unzip
 else
@@ -17,9 +17,9 @@ fi
 
 echo "[2/5] Python bağımlılıkları kuruluyor..."
 if python3 -m pip install --help 2>/dev/null | grep -q "break-system-packages"; then
-    python3 -m pip install --user --break-system-packages -r "$REPO_DIR/requirements.txt" vosk
+    python3 -m pip install --user --break-system-packages -r "$REPO_DIR/requirements.txt" vosk yt-dlp
 else
-    python3 -m pip install --user -r "$REPO_DIR/requirements.txt" vosk
+    python3 -m pip install --user -r "$REPO_DIR/requirements.txt" vosk yt-dlp
 fi
 
 echo "[3/5] Vosk Türkçe uyandırma modeli kontrol ediliyor..."
