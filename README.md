@@ -14,6 +14,11 @@
 
 ---
 
+> **🌐 Multi-Language Note / Çoklu Dil Notu:**
+> This repository version is configured with an English/Turkish interface, but you can easily use Zhilly in **many different languages** (English, Turkish, Spanish, German, French, Japanese, Arabic, etc.) with a simple language/voice setting on the **XiaoZhi AI Console** (`xiaozhi.me`).
+>
+> *Bu repo sürümü İngilizce/Türkçe arayüzle sunulmaktadır; ancak **XiaoZhi AI Console** üzerinden basit bir dil/ses ayarı yaparak Zhilly'yi **birçok farklı dilde** kullanabilirsiniz.*
+
 <a name="english"></a>
 ## English
 
