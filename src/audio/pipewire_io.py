@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import random
+import time
 from typing import Optional
 
 import numpy as np
@@ -24,6 +25,7 @@ class PipeWireAudio:
         self._play_queue: asyncio.Queue[bytes] = asyncio.Queue()
         self._play_task: Optional[asyncio.Task] = None
         self.playback_level: float = 0.0
+        self._last_playback_ts: float = 0.0
 
     async def start_capture(self) -> None:
         if self._rec_proc is not None:
@@ -78,7 +80,8 @@ class PipeWireAudio:
             if pcm_bytes:
                 samples = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32)
                 rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
-                self.playback_level = min(1.0, rms / 7500.0)
+                self.playback_level = max(self.playback_level * 0.4, min(1.0, rms / 5000.0))
+                self._last_playback_ts = time.monotonic()
             for _ in range(2):
                 await self._ensure_playback()
                 if self._play_proc and self._play_proc.stdin:
@@ -88,7 +91,7 @@ class PipeWireAudio:
                         break
                     except (BrokenPipeError, ConnectionResetError, OSError):
                         self._play_proc = None
-            if self._play_queue.empty():
+            if self._play_queue.empty() and (time.monotonic() - self._last_playback_ts) > 0.25:
                 self.playback_level = 0.0
 
     async def write_playback(self, pcm_bytes: bytes) -> None:
@@ -104,6 +107,17 @@ class PipeWireAudio:
         tone1 = 0.25 * env1 * np.sin(2 * np.pi * 587.33 * t1)
         tone2 = 0.25 * env2 * np.sin(2 * np.pi * 880.00 * t2)
         wave = np.concatenate([tone1, tone2])
+        pcm = (wave * 32767.0).astype(np.int16).tobytes()
+        await self.write_playback(pcm)
+
+    async def play_thinking_chime(self) -> None:
+        sr = self.playback_rate
+        t = np.linspace(0, 0.055, int(sr * 0.055), endpoint=False)
+        env = np.sin(np.pi * t / 0.055)
+        tone = 0.10 * env * np.sin(2 * np.pi * 740.0 * t)
+        gap = np.zeros(int(sr * 0.045), dtype=np.float64)
+        tone2 = 0.08 * env * np.sin(2 * np.pi * 987.77 * t)
+        wave = np.concatenate([tone, gap, tone2])
         pcm = (wave * 32767.0).astype(np.int16).tobytes()
         await self.write_playback(pcm)
 

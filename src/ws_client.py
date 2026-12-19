@@ -19,6 +19,7 @@ from mcp.game_tools import register_game_tools
 from mcp.job_manager import JobManager
 from mcp.krita_tools import register_krita_tools
 from mcp.memory_tools import register_memory_tools
+from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.registry import McpRegistry
 from mcp.security_tools import register_security_tools
@@ -26,6 +27,7 @@ from mcp.system_tools import register_system_tools
 from mcp.video_tools import register_video_tools
 from mcp.vision_tools import register_vision_tools
 from mcp.web_tools import register_web_tools
+from mesh import MeshService, NodeConfig
 from security.guard import SecurityGuard
 from security.usb_guard import watch_usb_devices
 from state_machine import BridgeState, StateMachine
@@ -113,7 +115,45 @@ async def run_voice_session(
     cleanup_recording = register_vision_tools(mcp_registry, guard)
     register_web_tools(mcp_registry)
 
-    wake_detector = WakeWordDetector(sample_rate=16000) if wake_word else None
+    node_config = NodeConfig.load_or_create()
+    wake_detector = (
+        WakeWordDetector(sample_rate=16000, wake_words=node_config.wake_words)
+        if wake_word
+        else None
+    )
+
+    def _on_wake_words_changed(words: list[str]) -> None:
+        if wake_detector is not None:
+            wake_detector.set_wake_words(words)
+
+    async def _on_mesh_say(sender: str, text: str) -> None:
+        print(f"\n[Mesh Mesajı - {sender}] {text}\n", flush=True)
+        await audio.play_wake_chime()
+
+    async def _on_mesh_tool(tool_name: str, arguments: dict[str, Any]) -> str:
+        resp = await mcp_registry.handle_message(
+            {
+                "jsonrpc": "2.0",
+                "id": "mesh",
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": arguments},
+            }
+        )
+        if not resp:
+            return "Boş yanıt"
+        if "error" in resp:
+            return f"Hata: {resp['error'].get('message', resp['error'])}"
+        content = (resp.get("result") or {}).get("content") or []
+        return "\n".join(str(c.get("text", "")) for c in content if c.get("text") is not None)
+
+    mesh = MeshService(
+        node_config,
+        status_fn=lambda: sm.state.value,
+        on_say=_on_mesh_say,
+        on_tool=_on_mesh_tool,
+        resolve_path=guard.check_path,
+    )
+    register_mesh_tools(mcp_registry, mesh, guard, on_wake_words_changed=_on_wake_words_changed)
     was_standby = {"v": True}
     enter_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -328,7 +368,51 @@ async def run_voice_session(
                         prev_state = sm.state
                         sm.on_user_speech_end()
                         payload = data.get("payload") or {}
-                        resp_payload = await mcp_registry.handle_message(payload)
+                        tool_name = str((payload.get("params") or {}).get("name") or "") if payload.get("method") == "tools/call" else ""
+                        if tool_name:
+                            lbl_map = {
+                                "video": "VİDEO",
+                                "krita": "KRİTA",
+                                "draw": "ÇİZİM",
+                                "mesh": "AĞ",
+                                "file": "DOSYA",
+                                "read_document": "BELGE",
+                                "find_docs": "BELGE",
+                                "screen": "EKRAN",
+                                "capture": "EKRAN",
+                                "search": "WEB",
+                                "fetch": "WEB",
+                                "read_current": "WEB",
+                                "rate": "DÖVİZ",
+                                "game": "OYUN",
+                                "security": "GÜVENLİK",
+                                "net_audit": "GÜVENLİK",
+                                "pcap": "GÜVENLİK",
+                                "cve": "GÜVENLİK",
+                                "run_shell": "KABUK",
+                            }
+                            act_lbl = "İŞLEM"
+                            for prefix, text_lbl in lbl_map.items():
+                                if prefix in tool_name:
+                                    act_lbl = text_lbl
+                                    break
+                            eyes.set_activity(act_lbl)
+
+                        async def _long_op_chime() -> None:
+                            try:
+                                await asyncio.sleep(4.0)
+                                await audio.play_thinking_chime()
+                            except asyncio.CancelledError:
+                                pass
+
+                        chime_task = asyncio.create_task(_long_op_chime()) if tool_name else None
+                        try:
+                            resp_payload = await mcp_registry.handle_message(payload)
+                        finally:
+                            if chime_task is not None:
+                                chime_task.cancel()
+                            if tool_name:
+                                eyes.set_activity("DÜŞÜNÜYOR")
                         sm.touch()
                         if sm.state == BridgeState.ACTIVE_THINKING and prev_state == BridgeState.ACTIVE_LISTEN:
                             sm.state = BridgeState.ACTIVE_LISTEN
@@ -390,13 +474,50 @@ async def run_voice_session(
         await proc.wait()
         term_hidden["v"] = not term_hidden["v"]
 
+    async def _on_mesh_action(cmd: str) -> None:
+        if cmd == "MESH_SCAN":
+            peers = await mesh.discover_peers(timeout=1.0)
+            if not peers:
+                msg = f"Ağda başka Zhilly bulunamadı. (Bu cihaz: {node_config.name})"
+            else:
+                msg = "\n".join(f"{p.name} ({p.status}) - {p.ip}" for p in peers)
+            print(f"\n[Mesh Tarama]\n{msg}\n", flush=True)
+            await mesh._notify("Zhilly Mesh Taraması", msg)
+        elif cmd.startswith("MESH_SET_NAME:"):
+            new_name = cmd.split(":", 1)[1].strip()[:40]
+            if new_name:
+                node_config.name = new_name
+                node_config.save()
+                await mesh._notify("Zhilly Mesh", f"Cihaz adı güncellendi: {new_name}")
+        elif cmd.startswith("MESH_SET_WAKE:"):
+            raw_w = cmd.split(":", 1)[1].strip()
+            words = [w.strip().lower() for w in raw_w.split(",") if w.strip()]
+            if words:
+                node_config.wake_words = words
+                node_config.save()
+                _on_wake_words_changed(words)
+                await mesh._notify("Zhilly Uyandırma", f"Yeni uyandırma kelimesi: {', '.join(words)}")
+        elif cmd.startswith("MESH_SET_KEY:"):
+            new_key = cmd.split(":", 1)[1].strip()
+            if new_key:
+                node_config.mesh_key = new_key
+                node_config.save()
+                await mesh._notify("Zhilly Mesh", "Ağ güvenlik anahtarı güncellendi.")
+        elif cmd == "MESH_TOGGLE_VISIBLE":
+            node_config.visible = not node_config.visible
+            node_config.save()
+            durum = "Açık" if node_config.visible else "Kapalı"
+            await mesh._notify("Zhilly Mesh", f"Ağda görünürlük: {durum}")
+
     eyes = EyesProcess(
         _on_eyes_click,
         _on_eyes_quit,
         on_toggle_idle_sound=_on_toggle_idle_sound,
         on_toggle_terminal=_on_toggle_terminal,
+        on_mesh_action=_on_mesh_action,
         theme=eye_theme,
     )
+    mesh._on_transfer_progress = lambda pct, lbl: eyes.set_transfer_progress(pct, lbl)
 
     def _mcp_set_emotion(emotion: str) -> str:
         eyes.set_emotion(emotion)
@@ -442,6 +563,7 @@ async def run_voice_session(
     reader_task = asyncio.create_task(_stdin_reader())
     usb_task = asyncio.create_task(watch_usb_devices(_on_new_usb))
     sync_task = None
+    await mesh.start()
     try:
         if show_eyes:
             await eyes.start()
@@ -474,6 +596,7 @@ async def run_voice_session(
             while not enter_queue.empty():
                 enter_queue.get_nowait()
     finally:
+        await mesh.stop()
         reader_task.cancel()
         usb_task.cancel()
         if sync_task:

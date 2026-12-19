@@ -19,12 +19,14 @@ class EyesProcess:
         on_quit: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_toggle_idle_sound: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_toggle_terminal: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+        on_mesh_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
         theme: str = "cyber",
     ) -> None:
         self._on_click = on_click
         self._on_quit = on_quit
         self._on_toggle_idle_sound = on_toggle_idle_sound
         self._on_toggle_terminal = on_toggle_terminal
+        self._on_mesh_action = on_mesh_action
         self._theme = theme
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._reader: Optional[asyncio.Task] = None
@@ -69,6 +71,9 @@ class EyesProcess:
             elif line.strip() == b"TOGGLE_TERMINAL":
                 if self._on_toggle_terminal:
                     await self._on_toggle_terminal()
+            elif line.strip().startswith(b"MESH_"):
+                if self._on_mesh_action:
+                    await self._on_mesh_action(line.decode("utf-8", errors="replace").strip())
             elif line.strip() == b"QUIT":
                 if self._on_quit:
                     await self._on_quit()
@@ -96,6 +101,21 @@ class EyesProcess:
 
     def set_idle_sound(self, enabled: bool) -> None:
         self._send_cmd("idle_sound:on" if enabled else "idle_sound:off")
+
+    def set_transfer_progress(self, percent: int, label: str = "") -> None:
+        pct = max(0, min(100, int(percent)))
+        clean_lbl = label.replace("\n", " ").replace(":", " ").strip()
+        self._send_cmd(f"transfer:{pct}:{clean_lbl}")
+
+    def clear_transfer_progress(self) -> None:
+        self._send_cmd("transfer_clear")
+
+    def set_activity(self, label: str) -> None:
+        clean_lbl = label.replace("\n", " ").replace(":", " ").strip()
+        self._send_cmd(f"activity:{clean_lbl}")
+
+    def clear_activity(self) -> None:
+        self._send_cmd("activity_clear")
 
     def _send_cmd(self, cmd: str) -> None:
         if self._proc and self._proc.stdin and self._proc.returncode is None:

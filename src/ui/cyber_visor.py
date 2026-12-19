@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 from PyQt5.QtCore import QPoint, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen
-from PyQt5.QtWidgets import QApplication, QMenu, QWidget
+from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt5.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QWidget
 
 POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
 
@@ -36,6 +36,11 @@ class CyberVisorWidget(QWidget):
         self._smooth_level: float = 0.0
         self._idle_sound_on: bool = True
         self._idle_peek_until: float = 0.0
+        self._transfer_pct: int | None = None
+        self._transfer_label: str = ""
+        self._transfer_until: float = 0.0
+        self._thinking_label: str = "DÜŞÜNÜYOR"
+        self._thinking_since: float = 0.0
         self._drag_start: QPoint | None = None
         self._win_start: QPoint | None = None
         self._moved = False
@@ -94,7 +99,34 @@ class CyberVisorWidget(QWidget):
                     self._idle_sound_on = True
                 elif cmd == "idle_sound:off":
                     self._idle_sound_on = False
+                elif cmd.startswith("transfer:"):
+                    parts = cmd.split(":", 2)
+                    try:
+                        pct = max(0, min(100, int(parts[1])))
+                    except (IndexError, ValueError):
+                        pct = 0
+                    self._transfer_pct = pct
+                    self._transfer_label = parts[2] if len(parts) > 2 else ""
+                    self._transfer_until = time.monotonic() + (1.8 if pct >= 100 else 15.0)
+                elif cmd == "transfer_clear":
+                    self._transfer_pct = None
+                    self._transfer_label = ""
+                elif cmd.startswith("activity:"):
+                    lbl = cmd.split(":", 1)[1].strip()
+                    self._thinking_label = lbl or "DÜŞÜNÜYOR"
+                    if self._thinking_since == 0.0:
+                        self._thinking_since = time.monotonic()
+                elif cmd == "activity_clear":
+                    self._thinking_label = "DÜŞÜNÜYOR"
+                    self._thinking_since = 0.0
                 elif cmd in ("standby", "active_listen", "active_thinking", "active_speaking"):
+                    if cmd == "active_thinking" and self._state != "active_thinking":
+                        self._thinking_since = time.monotonic()
+                        if not self._thinking_label:
+                            self._thinking_label = "DÜŞÜNÜYOR"
+                    elif cmd != "active_thinking":
+                        self._thinking_since = 0.0
+                        self._thinking_label = "DÜŞÜNÜYOR"
                     self._state = cmd
                     if cmd == "standby":
                         self._emotion = None
@@ -143,6 +175,12 @@ class CyberVisorWidget(QWidget):
         act_idle = menu.addAction(lbl_idle)
         act_term = menu.addAction("Terminali Gizle / Göster")
         act_hide = menu.addAction("Gözleri Gizle")
+        mesh_menu = menu.addMenu("Zhilly Mesh (Ağ)")
+        act_mesh_scan = mesh_menu.addAction("Ağdaki Cihazları Tara")
+        act_mesh_name = mesh_menu.addAction("Cihaz Adını Değiştir...")
+        act_mesh_wake = mesh_menu.addAction("Uyandırma Kelimesini Değiştir...")
+        act_mesh_key = mesh_menu.addAction("Ağ Anahtarını Ayarla...")
+        act_mesh_vis = mesh_menu.addAction("Ağda Görünürlüğü Aç / Kapat")
         menu.addSeparator()
         act_quit = menu.addAction("Çıkış")
         chosen = menu.exec_(pos)
@@ -156,6 +194,31 @@ class CyberVisorWidget(QWidget):
         elif chosen == act_hide:
             print("HIDE", flush=True)
             QApplication.quit()
+        elif chosen == act_mesh_scan:
+            print("MESH_SCAN", flush=True)
+        elif chosen == act_mesh_name:
+            val, ok = QInputDialog.getText(self, "Zhilly Mesh", "Yeni cihaz adı:")
+            if ok and val.strip():
+                print(f"MESH_SET_NAME:{val.strip()}", flush=True)
+        elif chosen == act_mesh_wake:
+            val, ok = QInputDialog.getText(
+                self,
+                "Zhilly Uyandırma",
+                "Yeni uyandırma kelimesi (varsayılan: zilli):",
+            )
+            if ok and val.strip():
+                print(f"MESH_SET_WAKE:{val.strip()}", flush=True)
+        elif chosen == act_mesh_key:
+            val, ok = QInputDialog.getText(
+                self,
+                "Zhilly Mesh Güvenlik",
+                "Ortak ağ anahtarı (Mesh Key):",
+                QLineEdit.Password,
+            )
+            if ok and val.strip():
+                print(f"MESH_SET_KEY:{val.strip()}", flush=True)
+        elif chosen == act_mesh_vis:
+            print("MESH_TOGGLE_VISIBLE", flush=True)
         elif chosen == act_quit:
             print("QUIT", flush=True)
 
@@ -201,6 +264,30 @@ class CyberVisorWidget(QWidget):
             p.drawPath(path)
 
         cy = h / 2.0
+        if self._transfer_pct is not None and t > self._transfer_until:
+            self._transfer_pct = None
+            self._transfer_label = ""
+
+        if self._transfer_pct is not None:
+            pct = self._transfer_pct
+            bar_x, bar_y, bar_w, bar_h = 14.0, cy + 2.0, w - 28.0, 10.0
+            fill_w = max(4.0, bar_w * (pct / 100.0)) if pct > 0 else 0.0
+            p.setPen(QPen(neon, 1.2))
+            p.setBrush(QColor(11, 18, 32, 180))
+            p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 4, 4)
+            if fill_w > 0:
+                p.setPen(Qt.NoPen)
+                p.setBrush(glow)
+                p.drawRoundedRect(QRectF(bar_x, bar_y - 1, fill_w, bar_h + 2), 4, 4)
+                p.setBrush(neon)
+                p.drawRoundedRect(QRectF(bar_x + 1, bar_y + 1, max(2.0, fill_w - 2), bar_h - 2), 3, 3)
+            p.setPen(QColor("#e2e8f0"))
+            p.setFont(QFont("Sans", 8, QFont.Bold))
+            lbl = (self._transfer_label[:12] + "..") if len(self._transfer_label) > 14 else self._transfer_label
+            header = f"{lbl} {pct}%".strip()
+            p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, header)
+            return
+
         if self._state == "standby":
             if t < self._idle_peek_until:
                 dx = math.sin((self._idle_peek_until - t) * 7.0) * 6.0
@@ -232,12 +319,33 @@ class CyberVisorWidget(QWidget):
                 p.drawRoundedRect(QRectF(ex - 12, cy - eh / 2, 24, eh), 6, 6)
 
         elif self._state == "active_thinking":
-            scan_x = w * 0.5 + math.sin(t * 5.0) * (w * 0.28)
+            elapsed = max(0, int(t - (self._thinking_since or t)))
+            lbl = (self._thinking_label[:12] + "..") if len(self._thinking_label) > 14 else self._thinking_label
+            bar_x, bar_y, bar_w, bar_h = 14.0, cy + 4.0, w - 28.0, 7.0
+
+            p.setPen(QPen(QColor("#00f0ff"), 1.0))
+            p.setBrush(QColor(11, 18, 32, 175))
+            p.drawRoundedRect(QRectF(bar_x, bar_y, bar_w, bar_h), 3.5, 3.5)
+
+            pulse_w = 34.0
+            pos_norm = 0.5 + 0.5 * math.sin(t * 4.2)
+            px = bar_x + 1.0 + pos_norm * max(1.0, bar_w - pulse_w - 2.0)
+
+            grad = QLinearGradient(px, bar_y, px + pulse_w, bar_y)
+            grad.setColorAt(0.0, QColor(0, 240, 255, 40))
+            grad.setColorAt(0.35, QColor(0, 240, 255, 235))
+            grad.setColorAt(0.65, QColor(255, 42, 133, 235))
+            grad.setColorAt(1.0, QColor(255, 42, 133, 40))
+
             p.setPen(Qt.NoPen)
-            p.setBrush(glow)
-            p.drawRoundedRect(QRectF(scan_x - 16, cy - 7, 32, 14), 7, 7)
-            p.setBrush(neon)
-            p.drawRoundedRect(QRectF(scan_x - 12, cy - 4.5, 24, 9), 4.5, 4.5)
+            p.setBrush(QColor(255, 42, 133, 55))
+            p.drawRoundedRect(QRectF(px - 2, bar_y - 1.5, pulse_w + 4, bar_h + 3), 4, 4)
+            p.setBrush(grad)
+            p.drawRoundedRect(QRectF(px, bar_y + 1, pulse_w, bar_h - 2), 2.5, 2.5)
+
+            p.setPen(QColor("#e2e8f0"))
+            p.setFont(QFont("Sans", 8, QFont.Bold))
+            p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, f"{lbl} {elapsed}s")
 
         else:
             num_bars = 13
@@ -246,7 +354,7 @@ class CyberVisorWidget(QWidget):
             total_w = num_bars * bar_w + (num_bars - 1) * gap
             start_x = (w - total_w) / 2.0
             mid = (num_bars - 1) / 2.0
-            lvl = max(0.08, self._smooth_level)
+            lvl = max(0.38, self._smooth_level)
             p.setPen(Qt.NoPen)
             for i in range(num_bars):
                 dist_norm = 1.0 - abs(i - mid) / (mid + 0.5)

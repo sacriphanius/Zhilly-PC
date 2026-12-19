@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3"
 
 
-WAKE_TOKENS = {
+DEFAULT_WAKE_TOKENS = {
     "zilli", "zili", "zil", "zilin", "zeli", "zelli", "şili", "şilli",
     "sili", "silli", "cili", "jili", "cilli", "zilla", "zile",
 }
@@ -25,10 +25,17 @@ def compute_rms(pcm_bytes: bytes) -> float:
 
 class WakeWordDetector:
 
-    def __init__(self, sample_rate: int = 16000, model_path: Path = DEFAULT_VOSK_MODEL) -> None:
+    def __init__(
+        self,
+        sample_rate: int = 16000,
+        model_path: Path = DEFAULT_VOSK_MODEL,
+        wake_words: list[str] | None = None,
+    ) -> None:
         self.enabled = False
         self._rec = None
         self._last_partial = ""
+        self._tokens: set[str] = set(DEFAULT_WAKE_TOKENS)
+        self.set_wake_words(wake_words)
         if not model_path.exists():
             logger.warning("Vosk modeli bulunamadı: %s", model_path)
             return
@@ -41,18 +48,24 @@ class WakeWordDetector:
             SetLogLevel(-1)
             self._rec = KaldiRecognizer(Model(str(model_path)), sample_rate)
             self.enabled = True
-            logger.info("Sesle uyandırma aktif: 'zilli' (Vosk).")
+            logger.info("Sesle uyandırma aktif: %s (Vosk).", ", ".join(sorted(self._tokens)[:3]))
         except Exception as exc:
             logger.warning("Vosk başlatılamadı: %s", exc)
+
+    def set_wake_words(self, words: list[str] | None) -> None:
+        cleaned = {w.strip().lower() for w in (words or []) if w and w.strip()}
+        if not cleaned or cleaned == {"zilli"}:
+            self._tokens = set(DEFAULT_WAKE_TOKENS)
+        else:
+            self._tokens = cleaned
 
     def reset(self) -> None:
         if self._rec is not None:
             self._rec.Reset()
             self._last_partial = ""
 
-    @staticmethod
-    def _matches(text: str) -> bool:
-        return any(tok in WAKE_TOKENS for tok in re.findall(r"\w+", text.lower()))
+    def _matches(self, text: str) -> bool:
+        return any(tok in self._tokens for tok in re.findall(r"\w+", text.lower()))
 
     def process_frame(self, pcm_bytes: bytes) -> bool:
         if not self.enabled or self._rec is None:

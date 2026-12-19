@@ -180,6 +180,22 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - *"Audit strings in binary.bin / Check persistence services / Check privacy exposure"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
   - *"Decode this Base64 / Hex string"* (`decode_helper`)
 
+- **Zhilly Mesh (Multi-Device LAN Control):**
+  - *"Scan for other Zhilly devices on the network"* (`mesh_peers`)
+  - *"Rename this Zhilly to 'Laptop' / Change wake word to 'Atlas'"* (`mesh_config`)
+  - *"Tell Desktop Zhilly: dinner is ready"* (`mesh_say`)
+  - *"Send my clipboard / report.pdf to Desktop Zhilly"* (`mesh_send`)
+  - *"Pull invoice.pdf from Laptop Zhilly"* (`mesh_pull`)
+  - *"Delete temp.log on Laptop Zhilly / Check CPU temperature on Desktop Zhilly"* (`mesh_exec`, `mesh_ask`)
+
+### Zhilly Mesh (LAN Architecture & Ports)
+Multiple Zhilly instances on the same local network can discover each other on demand and exchange messages, clipboard text, files (up to 25 MB), or full remote MCP tool commands:
+- **Zero-Polling On-Demand Discovery (UDP `47777`):** Nodes listen passively without periodic background broadcasts. A single UDP broadcast is sent only when you trigger a scan (`mesh_peers` or **Right-Click -> Zhilly Mesh -> Ağdaki Cihazları Tara**).
+- **Encrypted / Authenticated P2P Channel (TCP `47778`):** All discovery and TCP payloads are signed with **HMAC-SHA256** using your shared `mesh_key` (`~/.config/zhilly-pc/mesh_node.json`). If port `47778` is busy, an available port is chosen automatically and advertised during discovery.
+- **Custom Name & Dynamic Wake Word:** Change the device's network name, wake word (applied live without reloading Vosk), mesh key, or visibility via voice (`mesh_config`) or the **Right-Click -> Zhilly Mesh** menu.
+- **Live Visor Indicators:** File transfers display a real-time percentage progress bar (`↑` / `↓`) directly on the Cyber-Visor; thinking and long-running tool calls display a cyan-pink cyberpunk scanner bar with an elapsed timer and a subtle chime after 4 seconds.
+- **Firewall:** Allow `47777/udp` and `47778/tcp` on your LAN firewall if enabled (e.g., `sudo ufw allow 47777/udp && sudo ufw allow 47778/tcp`).
+
 ---
 
 <a name="türkçe"></a>
@@ -333,3 +349,19 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
   - *"capture.pcap dosyasını özetle / CVE-2024-XXXX zafiyetini araştır"* (`pcap_summary`, `cve_lookup`)
   - *"binary.bin içindeki metinleri tara / Başlangıç servislerini denetle / Gizlilik sızıntısı kontrolü yap"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
   - *"Bu Base64 / Hex metnini çöz"* (`decode_helper`)
+
+- **Zhilly Mesh (Aynı Ağda Çoklu Cihaz Kontrolü):**
+  - *"Ağdaki diğer Zhilly cihazlarını tara / kimler çevrimiçi?"* (`mesh_peers`)
+  - *"Bu Zhilly'nin adını 'Laptop' yap / Uyandırma kelimesini 'Atlas' yap"* (`mesh_config`)
+  - *"Masaüstündeki Zhilly'ye söyle: yemek hazır"* (`mesh_say`)
+  - *"Kopyaladığım metni / rapor.pdf dosyasını Laptop'a gönder"* (`mesh_send`)
+  - *"Laptop'tan fatura.pdf dosyasını al"* (`mesh_pull`)
+  - *"Laptop'taki gecici.log dosyasını sil / Masaüstündeki Zhilly'ye sistem sıcaklığını sor"* (`mesh_exec`, `mesh_ask`)
+
+### Zhilly Mesh (Ağ Mimarisi ve Portlar)
+Aynı yerel ağdaki (LAN) birden fazla Zhilly cihazı yalnızca sen istediğinde birbirini keşfedip mesaj, pano, dosya (25 MB'a kadar) ve tam yetkili MCP komutları paylaşabilir:
+- **Sıfır Yükle İsteğe Bağlı Keşif (UDP `47777`):** Arka planda sürekli ağ taraması veya yayın yapmaz. Yalnızca sen tarama istediğinde (`mesh_peers` veya **Sağ Tık -> Zhilly Mesh -> Ağdaki Cihazları Tara**) tek bir UDP broadcast paketi gönderir.
+- **HMAC-SHA256 Korumalı P2P Kanal (TCP `47778`):** Tüm keşif ve TCP istekleri `~/.config/zhilly-pc/mesh_node.json` içindeki ortak `mesh_key` ile **HMAC-SHA256** olarak imzalanır. `47778` portu meşgulse otomatik olarak boş bir port seçilir ve keşif yanıtında bildirilir.
+- **Özel İsim ve Anlık Uyandırma Kelimesi:** Hem sesli komutla (`mesh_config`) hem de **Sağ Tık -> Zhilly Mesh** menüsünden cihaz adını, uyandırma kelimesini (Vosk modeli yeniden yüklenmeden anında aktif olur), ağ anahtarını ve görünürlüğü değiştirebilirsin.
+- **Canlı Vizör Göstergeleri:** Dosya gönderip çekerken göz penceresinde canlı yüzde ve dolan ilerleme çubuğu (`↑` / `↓`); düşünme ve uzun süren araç işlemlerinde ise saniye sayacıyla birlikte cyan-pembe cyberpunk tarama çubuğu (4 saniyeyi aşan işlemlerde hafif dijital uyarı sesiyle) gösterilir.
+- **Güvenlik Duvarı:** Bilgisayarında `ufw` veya `firewalld` aktifse yerel ağ için `47777/udp` ve `47778/tcp` portlarına izin vermen gerekir (`sudo ufw allow 47777/udp && sudo ufw allow 47778/tcp`).

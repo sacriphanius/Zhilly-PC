@@ -106,6 +106,70 @@ class TestCore(unittest.TestCase):
             data_clean = json.loads(res_clean["result"]["content"][0]["text"])
             self.assertEqual(data_clean["hidden_messages"], {})
 
+    def test_mesh_hmac_and_loopback(self):
+        from mesh.node_config import NodeConfig
+        from mesh.service import MeshPeer, MeshService, sign_payload, verify_payload
+
+        signed = sign_payload({"type": "DISCOVER", "node_id": "abc"}, "secret123")
+        self.assertTrue(verify_payload(signed, "secret123"))
+        self.assertFalse(verify_payload(signed, "wrong-key"))
+
+        async def _run():
+            received = []
+
+            async def on_say(sender, text):
+                received.append((sender, text))
+
+            async def on_tool(tool_name, args):
+                return f"ran:{tool_name}:{args.get('action', '')}"
+
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_dir = Path(tmp)
+                remote_file = tmp_dir / "belge.txt"
+                remote_file.write_text("merhaba dunya", encoding="utf-8")
+                pull_dir = tmp_dir / "received"
+
+                cfg_a = NodeConfig(node_id="nodea", name="Laptop", mesh_key="k1", udp_port=0, tcp_port=0)
+                cfg_b = NodeConfig(node_id="nodeb", name="Desktop", mesh_key="k1", udp_port=0, tcp_port=0)
+                progress_events = []
+                svc_a = MeshService(cfg_a, on_transfer_progress=lambda pct, lbl: progress_events.append((pct, lbl)))
+                svc_b = MeshService(cfg_b, on_say=on_say, on_tool=on_tool)
+                await svc_a.start()
+                await svc_b.start()
+                try:
+                    svc_a._peers["nodeb"] = MeshPeer(
+                        node_id="nodeb",
+                        name="Desktop",
+                        ip="127.0.0.1",
+                        tcp_port=svc_b._actual_tcp_port,
+                        status="standby",
+                    )
+                    res_say = await svc_a.send_say("Desktop", "merhaba")
+                    self.assertTrue(res_say.get("ok"))
+                    self.assertEqual(received, [("Laptop", "merhaba")])
+
+                    res_ask = await svc_a.ask_peer("Desktop", "durum")
+                    self.assertTrue(res_ask.get("ok"))
+                    self.assertIn("Desktop", res_ask.get("answer", ""))
+
+                    res_pull = await svc_a.pull_file("Desktop", str(remote_file), dest_dir=pull_dir)
+                    self.assertTrue(res_pull.get("ok"))
+                    pulled = Path(res_pull["path"])
+                    self.assertEqual(pulled.read_text(encoding="utf-8"), "merhaba dunya")
+                    self.assertTrue(any(pct == 100 for pct, _ in progress_events))
+
+                    res_tool = await svc_a.exec_peer_tool("Desktop", "file_ops", {"action": "delete"})
+                    self.assertTrue(res_tool.get("ok"))
+                    self.assertEqual(res_tool.get("output"), "ran:file_ops:delete")
+
+                    res_loop = await svc_a.exec_peer_tool("Desktop", "mesh_say", {})
+                    self.assertFalse(res_loop.get("ok"))
+                finally:
+                    await svc_a.stop()
+                    await svc_b.stop()
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()
