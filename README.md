@@ -196,6 +196,9 @@ Multiple Zhilly instances on the same local network can discover each other on d
 - **Live Visor Indicators:** File transfers display a real-time percentage progress bar (`↑` / `↓`) directly on the Cyber-Visor; thinking and long-running tool calls display a cyan-pink cyberpunk scanner bar with an elapsed timer and a subtle chime after 4 seconds.
 - **Firewall:** Allow `47777/udp` and `47778/tcp` on your LAN firewall if enabled (e.g., `sudo ufw allow 47777/udp && sudo ufw allow 47778/tcp`).
 
+### License
+This project is licensed under the **GNU General Public License v3.0 (GPLv3)** — see the [LICENSE](LICENSE) file for details.
+
 ---
 
 <a name="türkçe"></a>
@@ -365,3 +368,6 @@ Aynı yerel ağdaki (LAN) birden fazla Zhilly cihazı yalnızca sen istediğinde
 - **Özel İsim ve Anlık Uyandırma Kelimesi:** Hem sesli komutla (`mesh_config`) hem de **Sağ Tık -> Zhilly Mesh** menüsünden cihaz adını, uyandırma kelimesini (Vosk modeli yeniden yüklenmeden anında aktif olur), ağ anahtarını ve görünürlüğü değiştirebilirsin.
 - **Canlı Vizör Göstergeleri:** Dosya gönderip çekerken göz penceresinde canlı yüzde ve dolan ilerleme çubuğu (`↑` / `↓`); düşünme ve uzun süren araç işlemlerinde ise saniye sayacıyla birlikte cyan-pembe cyberpunk tarama çubuğu (4 saniyeyi aşan işlemlerde hafif dijital uyarı sesiyle) gösterilir.
 - **Güvenlik Duvarı:** Bilgisayarında `ufw` veya `firewalld` aktifse yerel ağ için `47777/udp` ve `47778/tcp` portlarına izin vermen gerekir (`sudo ufw allow 47777/udp && sudo ufw allow 47778/tcp`).
+
+### Lisans
+Bu proje **GNU Genel Kamu Lisansı v3.0 (GPLv3)** ile lisanslanmıştır — ayrıntılar için [LICENSE](LICENSE) dosyasına bakabilirsiniz.
