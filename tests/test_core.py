@@ -170,6 +170,24 @@ class TestCore(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_pw_cat_raw_detection(self):
+        from unittest.mock import patch
+        from audio.pipewire_io import _pw_cat_supports_raw
+
+        class _Res:
+            def __init__(self, stdout):
+                self.stdout = stdout
+                self.stderr = ""
+
+        _pw_cat_supports_raw.cache_clear()
+        with patch("audio.pipewire_io.subprocess.run", return_value=_Res("  --raw  Raw PCM\n")):
+            self.assertTrue(_pw_cat_supports_raw())
+
+        _pw_cat_supports_raw.cache_clear()
+        with patch("audio.pipewire_io.subprocess.run", return_value=_Res("  --rate  --format\n")):
+            self.assertFalse(_pw_cat_supports_raw())
+        _pw_cat_supports_raw.cache_clear()
+
 
 if __name__ == "__main__":
     unittest.main()

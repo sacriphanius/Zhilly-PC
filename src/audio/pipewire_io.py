@@ -1,12 +1,28 @@
 import asyncio
+import functools
 import logging
 import random
+import subprocess
 import time
 from typing import Optional
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
+
+
+@functools.lru_cache(maxsize=1)
+def _pw_cat_supports_raw() -> bool:
+    try:
+        res = subprocess.run(
+            ["pw-cat", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+        return "--raw" in (res.stdout or "") or "--raw" in (res.stderr or "")
+    except Exception:
+        return False
 
 
 class PipeWireAudio:
@@ -30,9 +46,10 @@ class PipeWireAudio:
     async def start_capture(self) -> None:
         if self._rec_proc is not None:
             return
-        self._rec_proc = await asyncio.create_subprocess_exec(
-            "pw-cat",
-            "--record",
+        cmd = ["pw-cat", "--record"]
+        if _pw_cat_supports_raw():
+            cmd.append("--raw")
+        cmd.extend([
             "--rate",
             str(self.capture_rate),
             "--channels",
@@ -40,6 +57,9 @@ class PipeWireAudio:
             "--format",
             "s16",
             "-",
+        ])
+        self._rec_proc = await asyncio.create_subprocess_exec(
+            *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
@@ -56,9 +76,10 @@ class PipeWireAudio:
     async def _ensure_playback(self) -> None:
         if self._play_proc is not None and self._play_proc.returncode is None:
             return
-        self._play_proc = await asyncio.create_subprocess_exec(
-            "pw-cat",
-            "--playback",
+        cmd = ["pw-cat", "--playback"]
+        if _pw_cat_supports_raw():
+            cmd.append("--raw")
+        cmd.extend([
             "--rate",
             str(self.playback_rate),
             "--channels",
@@ -66,6 +87,9 @@ class PipeWireAudio:
             "--format",
             "s16",
             "-",
+        ])
+        self._play_proc = await asyncio.create_subprocess_exec(
+            *cmd,
             stdin=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
