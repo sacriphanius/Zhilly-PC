@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 CLASSIC_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
 CYBER_SCRIPT = Path(__file__).resolve().with_name("cyber_visor.py")
+QUIET_HUD_SCRIPT = Path(__file__).resolve().with_name("quiet_hud.py")
 THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
 VALID_THEMES = {"cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"}
 
@@ -23,6 +24,8 @@ class EyesProcess:
         on_toggle_idle_sound: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_toggle_terminal: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_mesh_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
+        on_quiet_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
+        on_theme_changed: Optional[Callable[[str], None]] = None,
         theme: str = "cyber",
     ) -> None:
         self._on_click = on_click
@@ -30,6 +33,8 @@ class EyesProcess:
         self._on_toggle_idle_sound = on_toggle_idle_sound
         self._on_toggle_terminal = on_toggle_terminal
         self._on_mesh_action = on_mesh_action
+        self._on_quiet_action = on_quiet_action
+        self._on_theme_changed = on_theme_changed
         self._theme = self._resolve_initial_theme(theme)
         self._idle_sound_enabled = True
         self._proc: Optional[asyncio.subprocess.Process] = None
@@ -101,6 +106,9 @@ class EyesProcess:
             elif line.strip().startswith(b"MESH_"):
                 if self._on_mesh_action:
                     await self._on_mesh_action(line.decode("utf-8", errors="replace").strip())
+            elif line.strip().startswith(b"QUIET_"):
+                if self._on_quiet_action:
+                    await self._on_quiet_action(line.decode("utf-8", errors="replace").strip())
             elif line.strip().startswith(b"THEME_SET:"):
                 t_key = line.decode("utf-8", errors="replace").strip().split(":", 1)[1].strip().lower()
                 if t_key in VALID_THEMES:
@@ -143,6 +151,8 @@ class EyesProcess:
         prev = self._theme
         self._theme = t_key
         self._save_theme(t_key)
+        if self._on_theme_changed:
+            self._on_theme_changed(t_key)
         if self._proc is None or self._proc.returncode is not None:
             return True
         if prev != "classic" and t_key != "classic":
@@ -180,6 +190,156 @@ class EyesProcess:
         if self._proc and self._proc.stdin and self._proc.returncode is None:
             try:
                 self._proc.stdin.write((cmd + "\n").encode())
+            except Exception:
+                pass
+
+
+class QuietHudProcess:
+    def __init__(
+        self,
+        theme: str = "cyber",
+        on_closed: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+    ) -> None:
+        self._theme = theme
+        self._on_closed = on_closed
+        self._proc: Optional[asyncio.subprocess.Process] = None
+        self._reader: Optional[asyncio.Task] = None
+
+    async def start(self) -> None:
+        if self._proc and self._proc.returncode is None:
+            return
+        if not QUIET_HUD_SCRIPT.exists():
+            return
+        try:
+            import PyQt5.QtWidgets
+        except ImportError:
+            logger.warning("PyQt5 bulunamadı; Sakin Mod HUD penceresi açılamadı.")
+            return
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(QUIET_HUD_SCRIPT),
+                self._theme,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self._reader = asyncio.create_task(self._read_events())
+        except Exception as exc:
+            logger.warning("Sakin Mod HUD başlatılamadı: %s", exc)
+            self._proc = None
+
+    async def _read_events(self) -> None:
+        if not self._proc or not self._proc.stdout:
+            return
+        while True:
+            line = await self._proc.stdout.readline()
+            if not line:
+                return
+            if line.strip() == b"HUD_CLOSED" and self._on_closed:
+                await self._on_closed()
+
+    async def show_text(self, text: str) -> None:
+        await self.start()
+        self._send_cmd(f"show:{json.dumps(text, ensure_ascii=False)}")
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self._send_cmd(f"theme:{theme}")
+
+    def hide(self) -> None:
+        self._send_cmd("hide")
+
+    def _send_cmd(self, cmd: str) -> None:
+        if self._proc and self._proc.stdin and self._proc.returncode is None:
+            try:
+                self._proc.stdin.write((cmd + "\n").encode("utf-8"))
+            except Exception:
+                pass
+
+    async def stop(self) -> None:
+        cur = asyncio.current_task()
+        if self._reader and self._reader is not cur:
+            self._reader.cancel()
+        if self._proc and self._proc.returncode is None:
+            try:
+                self._proc.terminate()
+                await asyncio.wait_for(self._proc.wait(), timeout=1.0)
+            except Exception:
+                pass
+
+    async def stop(self) -> None:
+        cur = asyncio.current_task()
+        if self._reader and self._reader is not cur:
+            self._reader.cancel()
+        if self._proc and self._proc.returncode is None:
+            try:
+                self._proc.terminate()
+                await asyncio.wait_for(self._proc.wait(), timeout=1.0)
+            except Exception:
+                pass
+
+
+class QuietHudProcess:
+    def __init__(
+        self,
+        theme: str = "cyber",
+        on_closed: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+    ) -> None:
+        self._theme = theme
+        self._on_closed = on_closed
+        self._proc: Optional[asyncio.subprocess.Process] = None
+        self._reader: Optional[asyncio.Task] = None
+
+    async def start(self) -> None:
+        if self._proc and self._proc.returncode is None:
+            return
+        if not QUIET_HUD_SCRIPT.exists():
+            return
+        try:
+            import PyQt5.QtWidgets
+        except ImportError:
+            logger.warning("PyQt5 bulunamadı; Sakin Mod HUD penceresi açılamadı.")
+            return
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(QUIET_HUD_SCRIPT),
+                self._theme,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self._reader = asyncio.create_task(self._read_events())
+        except Exception as exc:
+            logger.warning("Sakin Mod HUD başlatılamadı: %s", exc)
+            self._proc = None
+
+    async def _read_events(self) -> None:
+        if not self._proc or not self._proc.stdout:
+            return
+        while True:
+            line = await self._proc.stdout.readline()
+            if not line:
+                return
+            if line.strip() == b"HUD_CLOSED" and self._on_closed:
+                await self._on_closed()
+
+    async def show_text(self, text: str) -> None:
+        await self.start()
+        self._send_cmd(f"show:{json.dumps(text, ensure_ascii=False)}")
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self._send_cmd(f"theme:{theme}")
+
+    def hide(self) -> None:
+        self._send_cmd("hide")
+
+    def _send_cmd(self, cmd: str) -> None:
+        if self._proc and self._proc.stdin and self._proc.returncode is None:
+            try:
+                self._proc.stdin.write((cmd + "\n").encode("utf-8"))
             except Exception:
                 pass
 

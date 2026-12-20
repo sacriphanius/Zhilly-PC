@@ -155,6 +155,11 @@ def main() -> None:
     ):
         theme_menu.add_command(label=t_lbl, command=lambda k=t_key: print(f"THEME_SET:{k}", flush=True))
     menu.add_cascade(label="Tema", menu=theme_menu)
+    quiet_menu = tk.Menu(menu, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
+    quiet_menu.add_command(label="Sakin Modu Aç / Kapat", command=lambda: print("QUIET_TOGGLE", flush=True))
+    quiet_menu.add_command(label="Ekranı Oku ve Anlat", command=lambda: print("QUIET_READ_SCREEN", flush=True))
+    quiet_menu.add_command(label="Ekrandakini Dinle ve Anlat", command=lambda: print("QUIET_LISTEN_AUDIO", flush=True))
+    menu.add_cascade(label="Sakin Mod (Sessiz HUD)", menu=quiet_menu)
     menu.add_separator()
     menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
 

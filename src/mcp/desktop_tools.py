@@ -1,10 +1,14 @@
 import asyncio
+import json
 import os
 import shlex
 import shutil
-
+import tempfile
+import wave
 from pathlib import Path
+from urllib.parse import quote_plus
 
+from audio.pipewire_io import _pw_cat_supports_raw
 from mcp.job_manager import JobManager
 from mcp.registry import McpRegistry
 
@@ -33,6 +37,61 @@ async def _run(cmd: str) -> str:
     )
     out, _ = await proc.communicate()
     return (out or b"").decode("utf-8", errors="replace").strip()
+
+
+async def _record_pcm_chunk(seconds: int, source: str = "system") -> bytes:
+    if source == "system" and shutil.which("parec"):
+        cmd = [
+            "parec",
+            "-d",
+            "@DEFAULT_MONITOR@",
+            "--rate=16000",
+            "--channels=1",
+            "--format=s16le",
+            "--raw",
+        ]
+    else:
+        cmd = ["pw-cat", "--record"]
+        if source == "system":
+            cmd.extend(["-P", "stream.capture.sink=true"])
+        if _pw_cat_supports_raw():
+            cmd.append("--raw")
+        cmd.extend(["--rate", "16000", "--channels", "1", "--format", "s16", "-"])
+
+    need_bytes = 16000 * 2 * seconds
+    pcm_buf = bytearray()
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        assert proc.stdout is not None
+        while len(pcm_buf) < need_bytes:
+            chunk = await asyncio.wait_for(
+                proc.stdout.read(min(8192, need_bytes - len(pcm_buf))),
+                timeout=seconds + 4.0,
+            )
+            if not chunk:
+                break
+            pcm_buf.extend(chunk)
+    finally:
+        if proc.returncode is None:
+            proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=1.0)
+            except asyncio.TimeoutError:
+                proc.kill()
+    return bytes(pcm_buf)
+
+
+def _pcm_rms(pcm_bytes: bytes) -> float:
+    if not pcm_bytes:
+        return 0.0
+    import numpy as np
+
+    samples = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
 
 
 async def _find_target_window_id(target: str) -> str | None:
@@ -454,6 +513,201 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
         },
         run_scene,
     )
+    async def identify_song(seconds: int = 6, listen_mic: bool = False) -> str:
+        if not listen_mic and shutil.which("playerctl"):
+            status = (await _run("playerctl status 2>/dev/null")).strip().lower()
+            if status == "playing":
+                meta = await _run('playerctl metadata --format "{{artist}}|||{{title}}|||{{album}}" 2>/dev/null')
+                parts = [p.strip() for p in meta.split("|||")]
+                artist = parts[0] if len(parts) > 0 else ""
+                title = parts[1] if len(parts) > 1 else ""
+                album = parts[2] if len(parts) > 2 else ""
+                if title or artist:
+                    query = f"{artist} {title}".strip()
+                    yt_url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
+                    return json.dumps(
+                        {
+                            "ok": True,
+                            "source": "playerctl",
+                            "artist": artist,
+                            "title": title,
+                            "album": album,
+                            "youtube_url": yt_url,
+                            "hint": "Şarkının kime ait olduğunu söyle ve isterse YouTube'da arayabileceğini belirt; kullanıcı ara derse window_app(action='open_url', target=youtube_url) ile aç.",
+                        },
+                        ensure_ascii=False,
+                    )
+
+        try:
+            from shazamio import Shazam
+        except ImportError:
+            return json.dumps(
+                {
+                    "ok": False,
+                    "error": "'shazamio' kurulu değil. Kurmak için: python3 -m pip install --user shazamio",
+                },
+                ensure_ascii=False,
+            )
+
+        dur = max(4, min(int(seconds), 10))
+        if shutil.which("notify-send"):
+            await _run('notify-send -u normal "Zhilly" "Şarkı dinleniyor..."')
+
+        try:
+            if listen_mic:
+                pcm_bytes = await _record_pcm_chunk(dur, source="mic")
+            else:
+                pcm_bytes = await _record_pcm_chunk(dur, source="system")
+                if _pcm_rms(pcm_bytes) < 35.0:
+                    pcm_bytes = await _record_pcm_chunk(dur, source="mic")
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": f"Ses kaydedilemedi: {exc}"}, ensure_ascii=False)
+
+        if len(pcm_bytes) < 16000 * 2 * 2 or _pcm_rms(pcm_bytes) < 35.0:
+            return json.dumps({"ok": False, "error": "Yeterli ses verisi alınamadı (sessiz)."}, ensure_ascii=False)
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            wav_path = tf.name
+        try:
+            with wave.open(wav_path, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(pcm_bytes)
+
+            shazam = Shazam()
+            res = await shazam.recognize(wav_path)
+            track = (res or {}).get("track") or {}
+            title = str(track.get("title") or "").strip()
+            artist = str(track.get("subtitle") or "").strip()
+            if not title and not artist:
+                return json.dumps(
+                    {"ok": False, "error": "Şarkı tanınamadı; sesi biraz daha yaklaştırıp tekrar deneyebilirsin."},
+                    ensure_ascii=False,
+                )
+            query = f"{artist} {title}".strip()
+            yt_url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
+            return json.dumps(
+                {
+                    "ok": True,
+                    "source": "shazamio",
+                    "artist": artist,
+                    "title": title,
+                    "youtube_url": yt_url,
+                    "hint": "Şarkının kime ait olduğunu söyle ve isterse YouTube'da arayabileceğini belirt; kullanıcı ara derse window_app(action='open_url', target=youtube_url) ile aç.",
+                },
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": f"Şarkı tanıma hatası: {exc}"}, ensure_ascii=False)
+        finally:
+            try:
+                Path(wav_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    async def listen_system_audio(seconds: int = 7, source: str = "system") -> str:
+        dur = max(4, min(int(seconds), 15))
+        if shutil.which("notify-send"):
+            await _run(f'notify-send -u normal "Zhilly" "Ses dinleniyor ({dur} sn)..."')
+
+        try:
+            pcm_bytes = await _record_pcm_chunk(dur, source=source)
+        except Exception as exc:
+            return json.dumps({"ok": False, "error": f"Ses yakalanamadı: {exc}"}, ensure_ascii=False)
+
+        if len(pcm_bytes) < 16000 * 2 * 2:
+            return json.dumps({"ok": False, "error": "Yeterli ses verisi alınamadı."}, ensure_ascii=False)
+
+        if _pcm_rms(pcm_bytes) < 35.0:
+            return json.dumps(
+                {
+                    "ok": False,
+                    "error": "Ses algılanamadı (sessiz). Bilgisayarda sesin çaldığından emin ol veya source='mic' ile mikrofondan dinlet.",
+                },
+                ensure_ascii=False,
+            )
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+            wav_path = tf.name
+        try:
+            with wave.open(wav_path, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(pcm_bytes)
+
+            transcript = ""
+            stt_engine = ""
+
+            def _transcribe_sync() -> tuple[str, str]:
+                try:
+                    from faster_whisper import WhisperModel
+
+                    model = WhisperModel("base", device="cpu", compute_type="int8")
+                    segs, _ = model.transcribe(wav_path)
+                    txt = " ".join(s.text.strip() for s in segs if s.text).strip()
+                    if txt:
+                        return txt, "faster-whisper"
+                except Exception:
+                    pass
+
+                try:
+                    from vosk import KaldiRecognizer, Model, SetLogLevel
+
+                    model_dir = Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3"
+                    if model_dir.exists():
+                        SetLogLevel(-1)
+                        rec = KaldiRecognizer(Model(str(model_dir)), 16000)
+                        raw_bytes = pcm_bytes
+                        for off in range(0, len(raw_bytes), 4000):
+                            rec.AcceptWaveform(raw_bytes[off : off + 4000])
+                        txt = str(json.loads(rec.FinalResult()).get("text") or "").strip()
+                        if txt:
+                            return txt, "vosk"
+                except Exception:
+                    pass
+                return "", ""
+
+            transcript, stt_engine = await asyncio.to_thread(_transcribe_sync)
+
+            song_info = None
+            if len(transcript.split()) < 4:
+                try:
+                    from shazamio import Shazam
+
+                    res = await Shazam().recognize(wav_path)
+                    track = (res or {}).get("track") or {}
+                    s_title = str(track.get("title") or "").strip()
+                    s_artist = str(track.get("subtitle") or "").strip()
+                    if s_title or s_artist:
+                        song_info = {"artist": s_artist, "title": s_title}
+                except Exception:
+                    pass
+
+            if not transcript and not song_info:
+                return json.dumps(
+                    {"ok": False, "error": "Ses yakalandı ancak konuşma veya şarkı çözümlenemedi."},
+                    ensure_ascii=False,
+                )
+
+            return json.dumps(
+                {
+                    "ok": True,
+                    "source": source,
+                    "stt_engine": stt_engine,
+                    "transcript": transcript,
+                    "song": song_info,
+                    "hint": "Dinlenen içeriğin konusunu, söylenenleri veya şarkıyı kullanıcıya anlaşılır şekilde özetleyip açıkla.",
+                },
+                ensure_ascii=False,
+            )
+        finally:
+            try:
+                Path(wav_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+
     registry.register(
         "ambient_audio",
         "Arka planda kesintisiz ortam sesi (rain, fireplace, forest, lofi, cafe) veya canlı radyo URL'si çalar / durdurur.",
@@ -466,4 +720,28 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
             "required": ["action"],
         },
         ambient_audio,
+    )
+    registry.register(
+        "identify_song",
+        "Çalan şarkıyı dinler (önce sistem medyası, yoksa mikrofondan 6 saniye dinleyerek ShazamIO ile tanır), kime ait olduğunu ve YouTube arama bağlantısını döndürür.",
+        {
+            "type": "object",
+            "properties": {
+                "seconds": {"type": "integer", "description": "Mikrofondan dinleme süresi (4-10 saniye, varsayılan 6)"},
+                "listen_mic": {"type": "boolean", "description": "True ise bilgisayardaki oynatıcıyı atlayıp doğrudan mikrofonu dinler"},
+            },
+        },
+        identify_song,
+    )
+    registry.register(
+        "listen_system_audio",
+        "Bilgisayarın hoparlör çıkışını (veya source='mic' ile mikrofonu) 4-15 saniye dinler; konuşma/konu varsa metne döker, müzik varsa şarkıyı tanır ve açıklamak üzere döndürür.",
+        {
+            "type": "object",
+            "properties": {
+                "seconds": {"type": "integer", "description": "Dinleme süresi (4-15 saniye, varsayılan 7)"},
+                "source": {"type": "string", "enum": ["system", "mic"], "description": "system (bilgisayar sesi) veya mic (mikrofon)"},
+            },
+        },
+        listen_system_audio,
     )

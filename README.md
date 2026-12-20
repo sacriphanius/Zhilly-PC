@@ -147,6 +147,8 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
 - **Desktop, Windows, Media & Ambient Audio:**
   - *"Open Firefox / Focus VS Code / Minimize all windows"* (`window_app`)
   - *"Increase volume / Mute / Next track / What's playing?"* (`audio_media`)
+  - *"Whose song is this? / Listen and find this song on YouTube"* (`identify_song`)
+  - *"I want you to listen to something on my computer and explain what it's about"* (`listen_system_audio`)
   - *"Play relaxing rain / lo-fi / fireplace ambient sound"* (`ambient_audio`)
   - *"Download this YouTube video as MP3"* (`media_download`)
   - *"Switch to work mode / game mode / break mode"* (`run_scene`)
@@ -207,9 +209,17 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
 - **Eye & Visor Themes:**
   - *"Switch eye theme to Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber"* (`set_eye_theme`)
 
+- **Quiet Mode (Silent 2-Line Top HUD):**
+  - *"Enter quiet mode / Read screen in quiet mode / Listen to system audio in quiet mode / Exit quiet mode"* (`quiet_mode`)
+
 ### Eye & Visor Themes & Cross-Distro Audio
 - **7 Live-Switchable Eye Themes:** Switch instantly between **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`), and **Classic Sprite** (`classic`) via **Right-Click -> Tema** or voice (`set_eye_theme`). Your selection is persisted in `~/.config/zhilly-pc/visor_theme.json`.
 - **Automatic PipeWire `--raw` Compatibility:** Automatically detects whether your Linux distro's `pw-cat` requires `--raw` (e.g., newer Ubuntu / Kali Linux with PipeWire 1.0.5+/1.2+) or omits it (PipeWire 1.0.0), preventing silent audio issues out of the box.
+
+### Quiet Mode (2-Line Top HUD) & System Audio Listening
+- **Quiet Mode (`quiet_mode` / Right-Click -> Sakin Mod):** Mutes speaker TTS playback and displays all replies in a sleek, theme-synced **2-line top-of-screen HUD banner** with automatic pagination (pauses on hover). Includes one-click **Read Screen**, **Listen & Explain**, and **Ask in Quiet Mode...** text input.
+- **Song Recognition (`identify_song`):** Checks `playerctl` first, then captures system audio (`@DEFAULT_MONITOR@`) or microphone input and identifies the song via **ShazamIO** (zero API keys) with a direct YouTube search link ready to open in your browser.
+- **System Audio Listening (`listen_system_audio`):** Listens directly to your computer's speaker/headphone output (`@DEFAULT_MONITOR@`), transcribes speech via local `faster-whisper` or `vosk` (or identifies music via `shazamio`), and explains the topic or song.
 
 ### Zhilly Mesh (LAN Architecture & Ports)
 Multiple Zhilly instances on the same local network can discover each other on demand and exchange messages, clipboard text, files (up to 25 MB), or full remote MCP tool commands:
@@ -327,6 +337,8 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
 - **Masaüstü, Pencereler, Medya ve Ortam Sesleri:**
   - *"Firefox'u aç / VS Code'u öne getir / Tüm pencereleri küçült"* (`window_app`)
   - *"Sesi artır / Sesi kapat / Sonraki şarkıya geç / Şu an ne çalıyor?"* (`audio_media`)
+  - *"Bu şarkı kimin? / Şarkıyı dinle ve YouTube'da ara"* (`identify_song`)
+  - *"Sana bilgisayardan bir şey dinletmek istiyorum, dinle ve konusunu anlat"* (`listen_system_audio`)
   - *"Rahatlatıcı yağmur / lo-fi / şömine ortam sesi aç"* (`ambient_audio`)
   - *"Bu YouTube videosunu MP3 olarak indir"* (`media_download`)
   - *"Çalışma moduna / Oyun moduna / Mola moduna geç"* (`run_scene`)
@@ -387,9 +399,17 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
 - **Göz ve Vizör Temaları:**
   - *"Göz temasını Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber yap"* (`set_eye_theme`)
 
+- **Sakin Mod (Sessiz 2 Satırlık Üst HUD Bandı):**
+  - *"Sakin moda geç / Sakin modda ekranı oku ve anlat / Sakin modda dinle ve anlat / Sakin moddan çık"* (`quiet_mode`)
+
 ### Göz & Vizör Temaları ve Çoklu Dağıtım Ses Uyumluluğu
 - **7 Canlı Seçilebilir Göz Teması:** **Sağ Tık -> Tema** menüsünden veya sesli komutla (`set_eye_theme`) **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`) ve **Classic Sprite** (`classic`) temaları arasında anında geçiş yapabilirsiniz. Seçiminiz `~/.config/zhilly-pc/visor_theme.json` dosyasında saklanır.
 - **Otomatik PipeWire `--raw` Uyumluluğu:** Kurulduğu Linux dağıtımındaki `pw-cat` sürümünün `--raw` gerektirip gerektirmediğini (ör. yeni Ubuntu / Kali Linux PipeWire 1.0.5+/1.2+ ile PipeWire 1.0.0 farkı) otomatik algılar ve kurulum sonrası ses gelmeme sorununu ortadan kaldırır.
+
+### Sakin Mod (2 Satırlık Üst HUD) ve Bilgisayar Sesi Dinleme
+- **Sakin Mod (`quiet_mode` / Sağ Tık -> Sakin Mod):** Hoparlörden çıkan TTS sesini tamamen susturur ve tüm yanıtları ekranın en üstünde aktif göz temanızla uyumlu **2 satırlık şeffaf HUD bandında** gösterir (uzun yanıtlar otomatik sayfalama ile akar, fareyle üzerine gelince durur). Menüde tek tıkla **Ekranı Oku ve Anlat**, **Ekrandakini Dinle ve Anlat** ve yazılı **Sakin Modda Soru Sor...** seçenekleri yer alır.
+- **Şarkı Tanıma (`identify_song`):** Önce `playerctl`, ardından doğrudan sistem sesini (`@DEFAULT_MONITOR@`) veya mikrofonu dinleyerek **ShazamIO** (API anahtarsız) ile şarkıyı/sanatçıyı bulur ve onayınızla YouTube'da tarayıcıda arar.
+- **Bilgisayar Sesini Dinleme (`listen_system_audio`):** Tarayıcıdan, videodan veya toplantıdan çıkan sistem sesini (`@DEFAULT_MONITOR@`) doğrudan yakalar; konuşma/konu varsa yerel `faster-whisper` veya `vosk` ile çözer, müzikse `shazamio` ile tanır ve size özetleyip açıklar.
 
 ### Zhilly Mesh (Ağ Mimarisi ve Portlar)
 Aynı yerel ağdaki (LAN) birden fazla Zhilly cihazı yalnızca sen istediğinde birbirini keşfedip mesaj, pano, dosya (25 MB'a kadar) ve tam yetkili MCP komutları paylaşabilir:

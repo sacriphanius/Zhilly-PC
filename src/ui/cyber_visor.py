@@ -235,6 +235,11 @@ class CyberVisorWidget(QWidget):
         act_mesh_wake = mesh_menu.addAction("Uyandırma Kelimesini Değiştir...")
         act_mesh_key = mesh_menu.addAction("Ağ Anahtarını Ayarla...")
         act_mesh_vis = mesh_menu.addAction("Ağda Görünürlüğü Aç / Kapat")
+        quiet_menu = menu.addMenu("Sakin Mod (Sessiz HUD)")
+        act_quiet_toggle = quiet_menu.addAction("Sakin Modu Aç / Kapat")
+        act_quiet_read = quiet_menu.addAction("Ekranı Oku ve Anlat")
+        act_quiet_listen = quiet_menu.addAction("Ekrandakini Dinle ve Anlat")
+        act_quiet_ask = quiet_menu.addAction("Sakin Modda Soru Sor...")
         menu.addSeparator()
         act_quit = menu.addAction("Çıkış")
         chosen = menu.exec_(pos)
@@ -279,6 +284,16 @@ class CyberVisorWidget(QWidget):
                 print(f"MESH_SET_KEY:{val.strip()}", flush=True)
         elif chosen == act_mesh_vis:
             print("MESH_TOGGLE_VISIBLE", flush=True)
+        elif chosen == act_quiet_toggle:
+            print("QUIET_TOGGLE", flush=True)
+        elif chosen == act_quiet_read:
+            print("QUIET_READ_SCREEN", flush=True)
+        elif chosen == act_quiet_listen:
+            print("QUIET_LISTEN_AUDIO", flush=True)
+        elif chosen == act_quiet_ask:
+            val, ok = QInputDialog.getText(self, "Zhilly Sakin Mod", "Sessizce sormak istediğin soru:")
+            if ok and val.strip():
+                print(f"QUIET_ASK:{val.strip()}", flush=True)
         elif chosen == act_quit:
             print("QUIT", flush=True)
 

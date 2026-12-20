@@ -188,6 +188,97 @@ class TestCore(unittest.TestCase):
             self.assertFalse(_pw_cat_supports_raw())
         _pw_cat_supports_raw.cache_clear()
 
+    def test_identify_song_playerctl(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp.desktop_tools import register_desktop_tools
+        from mcp.job_manager import JobManager
+
+        reg = McpRegistry()
+        register_desktop_tools(reg, JobManager())
+
+        async def fake_run(cmd):
+            if "status" in cmd:
+                return "Playing"
+            return "Daft Punk|||Instant Crush|||Random Access Memories"
+
+        with patch("mcp.desktop_tools.shutil.which", return_value="/usr/bin/playerctl"), patch(
+            "mcp.desktop_tools._run", new=AsyncMock(side_effect=fake_run)
+        ):
+            res = asyncio.run(
+                reg.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "tools/call",
+                        "params": {"name": "identify_song", "arguments": {}},
+                    }
+                )
+            )
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["artist"], "Daft Punk")
+        self.assertEqual(data["title"], "Instant Crush")
+        self.assertIn("youtube.com/results?search_query=", data["youtube_url"])
+
+    def test_listen_system_audio_silence_guard(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp.desktop_tools import register_desktop_tools
+        from mcp.job_manager import JobManager
+
+        reg = McpRegistry()
+        register_desktop_tools(reg, JobManager())
+
+        class _FakeStdout:
+            def __init__(self):
+                self._left = 16000 * 2 * 4
+
+            async def read(self, n):
+                if self._left <= 0:
+                    return b""
+                take = min(n, self._left)
+                self._left -= take
+                return b"\x00" * take
+
+        class _FakeProc:
+            def __init__(self):
+                self.stdout = _FakeStdout()
+                self.returncode = 0
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+            async def wait(self):
+                return 0
+
+        captured_cmds = []
+
+        async def fake_exec(*args, **kwargs):
+            captured_cmds.append(args)
+            return _FakeProc()
+
+        with patch("mcp.desktop_tools.asyncio.create_subprocess_exec", side_effect=fake_exec), patch(
+            "mcp.desktop_tools._run", new=AsyncMock(return_value="")
+        ):
+            res = asyncio.run(
+                reg.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "tools/call",
+                        "params": {"name": "listen_system_audio", "arguments": {"seconds": 4}},
+                    }
+                )
+            )
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertFalse(data["ok"])
+        self.assertIn("sessiz", data["error"].lower())
+        self.assertTrue(
+            "@DEFAULT_MONITOR@" in captured_cmds[0] or "stream.capture.sink=true" in captured_cmds[0]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

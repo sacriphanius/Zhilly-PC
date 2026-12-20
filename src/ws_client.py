@@ -31,7 +31,7 @@ from mesh import MeshService, NodeConfig
 from security.guard import SecurityGuard
 from security.usb_guard import watch_usb_devices
 from state_machine import BridgeState, StateMachine
-from ui.eyes_client import EyesProcess
+from ui.eyes_client import EyesProcess, QuietHudProcess
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +168,8 @@ async def run_voice_session(
             await enter_queue.put(1)
 
     idle_sound_state = {"enabled": idle_sound}
+    quiet_state = {"enabled": False, "text": "", "pending_prompt": ""}
+    active_conn: dict[str, Any] = {"ws": None, "session_id": ""}
 
     async def _wait_for_wake() -> None:
         sm.enter_standby("uyku (bağlantısız)")
@@ -227,7 +229,8 @@ async def run_voice_session(
             async def _toggle_wake() -> None:
                 if sm.state == BridgeState.STANDBY:
                     sm.wake_up()
-                    await audio.play_wake_chime()
+                    if not quiet_state["enabled"]:
+                        await audio.play_wake_chime()
                     await _send_json(
                         ws,
                         {
@@ -306,8 +309,9 @@ async def run_voice_session(
             async def _recv_loop() -> None:
                 async for msg in ws:
                     if isinstance(msg, bytes):
-                        pcm_out = codec.decode(msg)
-                        await audio.write_playback(pcm_out)
+                        if not quiet_state["enabled"]:
+                            pcm_out = codec.decode(msg)
+                            await audio.write_playback(pcm_out)
                         continue
 
                     data = json.loads(msg)
@@ -315,6 +319,7 @@ async def run_voice_session(
                     if msg_type == "tts":
                         state = data.get("state")
                         if state == "start":
+                            quiet_state["text"] = ""
                             sm.on_tts_start()
                         elif state == "stop":
                             eyes.clear_emotion()
@@ -341,6 +346,9 @@ async def run_voice_session(
                             text = data.get("text", "")
                             if text:
                                 print(f"XiaoZhi: {text}", flush=True)
+                                if quiet_state["enabled"]:
+                                    quiet_state["text"] = f"{quiet_state['text']} {text}".strip()
+                                    await quiet_hud.show_text(quiet_state["text"])
                                 if "enter_sleep" in text.lower():
                                     sm.request_sleep_after_tts()
                     elif msg_type == "llm":
@@ -385,6 +393,8 @@ async def run_voice_session(
                                 "read_current": "WEB",
                                 "rate": "DÖVİZ",
                                 "game": "OYUN",
+                                "identify_song": "ŞARKI",
+                                "listen_system_audio": "DİNLİYOR",
                                 "security": "GÜVENLİK",
                                 "net_audit": "GÜVENLİK",
                                 "pcap": "GÜVENLİK",
@@ -428,7 +438,23 @@ async def run_voice_session(
 
             while not enter_queue.empty():
                 enter_queue.get_nowait()
-            if sm.state == BridgeState.STANDBY:
+            active_conn["ws"] = ws
+            active_conn["session_id"] = session_id
+            if quiet_state["pending_prompt"]:
+                pending_q = quiet_state["pending_prompt"]
+                quiet_state["pending_prompt"] = ""
+                sm.wake_up()
+                sm.on_user_speech_end()
+                await _send_json(
+                    ws,
+                    {
+                        "session_id": session_id,
+                        "type": "listen",
+                        "state": "detect",
+                        "text": pending_q,
+                    },
+                )
+            elif sm.state == BridgeState.STANDBY:
                 await _toggle_wake()
 
             tasks = [
@@ -442,6 +468,8 @@ async def run_voice_session(
                     if t.done() and t.exception():
                         raise t.exception()
             finally:
+                active_conn["ws"] = None
+                active_conn["session_id"] = ""
                 for t in tasks:
                     t.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
@@ -509,14 +537,64 @@ async def run_voice_session(
             durum = "Açık" if node_config.visible else "Kapalı"
             await mesh._notify("Zhilly Mesh", f"Ağda görünürlük: {durum}")
 
+    async def _on_quiet_hud_closed() -> None:
+        quiet_state["enabled"] = False
+
+    quiet_hud = QuietHudProcess(theme=eye_theme, on_closed=_on_quiet_hud_closed)
+
+    async def _dispatch_quiet_prompt(prompt: str) -> None:
+        quiet_state["enabled"] = True
+        quiet_state["text"] = ""
+        await quiet_hud.show_text("Sakin Mod: İşleniyor...")
+        ws_live = active_conn["ws"]
+        sid_live = active_conn["session_id"]
+        if ws_live is not None and sid_live:
+            sm.on_user_speech_end()
+            await _send_json(
+                ws_live,
+                {
+                    "session_id": sid_live,
+                    "type": "listen",
+                    "state": "detect",
+                    "text": prompt,
+                },
+            )
+        else:
+            quiet_state["pending_prompt"] = prompt
+            await enter_queue.put(1)
+
+    async def _on_quiet_action(cmd: str) -> None:
+        if cmd == "QUIET_TOGGLE":
+            quiet_state["enabled"] = not quiet_state["enabled"]
+            if quiet_state["enabled"]:
+                await audio.flush_playback()
+                await quiet_hud.show_text("Sakin Mod aktif — yanıtlar burada sessizce gösterilir.")
+            else:
+                quiet_hud.hide()
+        elif cmd == "QUIET_READ_SCREEN":
+            await _dispatch_quiet_prompt(
+                "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle."
+            )
+        elif cmd == "QUIET_LISTEN_AUDIO":
+            await _dispatch_quiet_prompt(
+                "Sakin moddayız: listen_system_audio ile bilgisayar sesini dinle ve ne konuşulduğunu veya hangi şarkı olduğunu kısaca anlat."
+            )
+        elif cmd.startswith("QUIET_ASK:"):
+            q = cmd.split(":", 1)[1].strip()
+            if q:
+                await _dispatch_quiet_prompt(q)
+
     eyes = EyesProcess(
         _on_eyes_click,
         _on_eyes_quit,
         on_toggle_idle_sound=_on_toggle_idle_sound,
         on_toggle_terminal=_on_toggle_terminal,
         on_mesh_action=_on_mesh_action,
+        on_quiet_action=_on_quiet_action,
+        on_theme_changed=quiet_hud.set_theme,
         theme=eye_theme,
     )
+    quiet_hud.set_theme(eyes._theme)
     mesh._on_transfer_progress = lambda pct, lbl: eyes.set_transfer_progress(pct, lbl)
 
     def _mcp_set_emotion(emotion: str) -> str:
@@ -559,6 +637,46 @@ async def run_voice_session(
             "required": ["theme"],
         },
         _mcp_set_eye_theme,
+    )
+
+    async def _mcp_quiet_mode(action: str = "status", question: str = "") -> str:
+        act = action.strip().lower()
+        if act == "on":
+            quiet_state["enabled"] = True
+            await audio.flush_playback()
+            await quiet_hud.show_text("Sakin Mod aktif — yanıtlar burada sessizce gösterilir.")
+            return "Sakin mod açıldı; bundan sonraki yanıtlar yalnızca üst HUD bandında gösterilecek."
+        if act == "off":
+            quiet_state["enabled"] = False
+            quiet_hud.hide()
+            return "Sakin mod kapatıldı; sesli yanıt tekrar aktif."
+        if act == "read_screen":
+            await _dispatch_quiet_prompt(
+                "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle."
+            )
+            return "Sakin modda ekran okuma başlatıldı."
+        if act == "listen_audio":
+            await _dispatch_quiet_prompt(
+                "Sakin moddayız: listen_system_audio ile bilgisayar sesini dinle ve konusunu veya şarkıyı kısaca anlat."
+            )
+            return "Sakin modda bilgisayar sesi dinleme başlatıldı."
+        if act == "ask" and question.strip():
+            await _dispatch_quiet_prompt(question.strip())
+            return "Soru sakin mod HUD bandına gönderildi."
+        return f"Sakin mod: {'açık' if quiet_state['enabled'] else 'kapalı'}"
+
+    mcp_registry.register(
+        "quiet_mode",
+        "Zhilly'yi ses çıkarmadan ekranın en üstündeki 2 satırlık HUD bandından yanıt veren Sakin Moda alır, kapatır veya sakin modda ekranı okutur/dinletir.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["on", "off", "read_screen", "listen_audio", "ask", "status"]},
+                "question": {"type": "string", "description": "action='ask' ise sorulacak soru"},
+            },
+            "required": ["action"],
+        },
+        _mcp_quiet_mode,
     )
 
     async def _eyes_state_sync() -> None:
@@ -629,5 +747,6 @@ async def run_voice_session(
             except Exception:
                 pass
         await eyes.stop()
+        await quiet_hud.stop()
         await audio.close()
         codec.close()
