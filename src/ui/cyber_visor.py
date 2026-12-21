@@ -240,6 +240,7 @@ class CyberVisorWidget(QWidget):
         act_quiet_read = quiet_menu.addAction("Ekranı Oku ve Anlat")
         act_quiet_listen = quiet_menu.addAction("Ekrandakini Dinle ve Anlat")
         act_quiet_ask = quiet_menu.addAction("Sakin Modda Soru Sor...")
+        act_settings = menu.addAction("Ayarlar & Durum...")
         menu.addSeparator()
         act_quit = menu.addAction("Çıkış")
         chosen = menu.exec_(pos)
@@ -294,6 +295,8 @@ class CyberVisorWidget(QWidget):
             val, ok = QInputDialog.getText(self, "Zhilly Sakin Mod", "Sessizce sormak istediğin soru:")
             if ok and val.strip():
                 print(f"QUIET_ASK:{val.strip()}", flush=True)
+        elif chosen == act_settings:
+            print("OPEN_SETTINGS", flush=True)
         elif chosen == act_quit:
             print("QUIT", flush=True)
 

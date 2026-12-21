@@ -18,6 +18,7 @@ from mcp.desktop_tools import register_desktop_tools
 from mcp.game_tools import register_game_tools
 from mcp.job_manager import JobManager
 from mcp.krita_tools import register_krita_tools
+from mcp.lan_security_tools import register_lan_security_tools
 from mcp.memory_tools import register_memory_tools
 from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
@@ -154,6 +155,7 @@ async def run_voice_session(
         resolve_path=guard.check_path,
     )
     register_mesh_tools(mcp_registry, mesh, guard, on_wake_words_changed=_on_wake_words_changed)
+    register_lan_security_tools(mcp_registry, mesh=mesh)
     was_standby = {"v": True}
     enter_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -170,6 +172,7 @@ async def run_voice_session(
     idle_sound_state = {"enabled": idle_sound}
     quiet_state = {"enabled": False, "text": "", "pending_prompt": ""}
     active_conn: dict[str, Any] = {"ws": None, "session_id": ""}
+    tts_done_event = asyncio.Event()
 
     async def _wait_for_wake() -> None:
         sm.enter_standby("uyku (bağlantısız)")
@@ -291,20 +294,21 @@ async def run_voice_session(
                                 await _toggle_wake()
                         else:
                             was_standby["v"] = False
-                    if sm.state == BridgeState.ACTIVE_LISTEN:
+                    live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
+                    if sm.state == BridgeState.ACTIVE_LISTEN and not live_on:
                         if compute_rms(pcm) > 350.0:
                             sm.touch()
                         opus_pkt = codec.encode(pcm)
                         await ws.send(opus_pkt)
-                    if sm.check_silence_timeout():
-                        await _send_json(
-                            ws,
-                            {
-                                "session_id": session_id,
-                                "type": "listen",
-                                "state": "stop",
-                            },
-                        )
+                        if sm.check_silence_timeout():
+                            await _send_json(
+                                ws,
+                                {
+                                    "session_id": session_id,
+                                    "type": "listen",
+                                    "state": "stop",
+                                },
+                            )
 
             async def _recv_loop() -> None:
                 async for msg in ws:
@@ -316,6 +320,11 @@ async def run_voice_session(
 
                     data = json.loads(msg)
                     msg_type = data.get("type")
+                    if live_translate_task.get("task") is not None and not live_translate_task["task"].done():
+                        logger.info(
+                            "Canlı çeviri — sunucu mesajı: %s",
+                            {k: (str(v)[:80] if k != "payload" else "...") for k, v in data.items()},
+                        )
                     if msg_type == "tts":
                         state = data.get("state")
                         if state == "start":
@@ -324,7 +333,9 @@ async def run_voice_session(
                         elif state == "stop":
                             eyes.clear_emotion()
                             new_state = sm.on_tts_stop()
-                            if new_state == BridgeState.ACTIVE_LISTEN:
+                            tts_done_event.set()
+                            live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
+                            if new_state == BridgeState.ACTIVE_LISTEN and not live_on:
                                 await _send_json(
                                     ws,
                                     {
@@ -347,10 +358,17 @@ async def run_voice_session(
                             if text:
                                 print(f"XiaoZhi: {text}", flush=True)
                                 if quiet_state["enabled"]:
-                                    quiet_state["text"] = f"{quiet_state['text']} {text}".strip()
-                                    await quiet_hud.show_text(quiet_state["text"])
+                                    low_t = text.strip().lower().replace(".", "")
+                                    is_hallucination = any(
+                                        h in low_t for h in ("altyazı mk", "altyazı m k", "subtitles by")
+                                    )
+                                    if not (is_hallucination and live_translate_task.get("task") is not None and not live_translate_task["task"].done()):
+                                        quiet_state["text"] = f"{quiet_state['text']} {text}".strip()
+                                        await quiet_hud.show_text(quiet_state["text"])
                                 if "enter_sleep" in text.lower():
                                     sm.request_sleep_after_tts()
+                    elif msg_type == "alert":
+                        tts_done_event.set()
                     elif msg_type == "llm":
                         if data.get("emotion"):
                             eyes.set_emotion(data["emotion"])
@@ -396,6 +414,12 @@ async def run_voice_session(
                                 "identify_song": "ŞARKI",
                                 "listen_system_audio": "DİNLİYOR",
                                 "security": "GÜVENLİK",
+                                "lan_": "AĞ GÜV.",
+                                "arp_": "AĞ GÜV.",
+                                "dns_": "AĞ GÜV.",
+                                "wifi_": "WI-FI",
+                                "router_": "ROUTER",
+                                "net_health": "AĞ",
                                 "net_audit": "GÜVENLİK",
                                 "pcap": "GÜVENLİK",
                                 "cve": "GÜVENLİK",
@@ -539,8 +563,90 @@ async def run_voice_session(
 
     async def _on_quiet_hud_closed() -> None:
         quiet_state["enabled"] = False
+        await _stop_live_translate()
 
     quiet_hud = QuietHudProcess(theme=eye_theme, on_closed=_on_quiet_hud_closed)
+    live_translate_task: dict[str, Any] = {"task": None, "lang": "tr"}
+
+    async def _live_translate_loop(target_lang: str = "tr") -> None:
+        from mcp.desktop_tools import _pcm_rms, _record_pcm_chunk
+
+        frame_bytes = 16000 * 2 * 60 // 1000
+        first_pass = True
+        while True:
+            try:
+                if active_conn["ws"] is None:
+                    if sm.state == BridgeState.STANDBY:
+                        await enter_queue.put(1)
+                    await asyncio.sleep(0.3)
+                    continue
+
+                ws_live = active_conn["ws"]
+                sid_live = active_conn["session_id"]
+                if ws_live is None or not sid_live:
+                    await asyncio.sleep(0.3)
+                    continue
+
+                if first_pass:
+                    first_pass = False
+                    await asyncio.sleep(3.0)
+                    continue
+
+                pcm_bytes = await _record_pcm_chunk(4, source="system")
+                if len(pcm_bytes) < frame_bytes * 10 or _pcm_rms(pcm_bytes) < 120.0:
+                    await asyncio.sleep(0.2)
+                    continue
+
+                ws_live = active_conn["ws"]
+                sid_live = active_conn["session_id"]
+                if ws_live is None or not sid_live:
+                    continue
+
+                tts_done_event.clear()
+                sm.touch()
+                sm.state = BridgeState.ACTIVE_LISTEN
+                await _send_json(
+                    ws_live,
+                    {"session_id": sid_live, "type": "listen", "state": "start", "mode": "manual"},
+                )
+                for off in range(0, len(pcm_bytes) - frame_bytes + 1, frame_bytes):
+                    sm.touch()
+                    await ws_live.send(codec.encode(pcm_bytes[off : off + frame_bytes]))
+                    await asyncio.sleep(0.015)
+                sm.on_user_speech_end()
+                await _send_json(
+                    ws_live,
+                    {"session_id": sid_live, "type": "listen", "state": "stop"},
+                )
+                try:
+                    await asyncio.wait_for(tts_done_event.wait(), timeout=8.0)
+                except asyncio.TimeoutError:
+                    pass
+                sm.state = BridgeState.ACTIVE_LISTEN
+            except asyncio.CancelledError:
+                return
+            except Exception:
+                await asyncio.sleep(0.5)
+
+    async def _start_live_translate(target_lang: str = "tr") -> None:
+        await _stop_live_translate()
+        lang = "en" if target_lang == "en" else "tr"
+        live_translate_task["lang"] = lang
+        quiet_state["enabled"] = True
+        await audio.flush_playback()
+        lbl = "İngilizceye" if lang == "en" else "Türkçeye"
+        await quiet_hud.show_text(f"Canlı Çeviri HUD ({lbl}) aktif — sistem sesi dinleniyor...")
+        live_translate_task["task"] = asyncio.create_task(_live_translate_loop(lang))
+
+    async def _stop_live_translate() -> None:
+        t = live_translate_task.get("task")
+        if t is not None and not t.done():
+            t.cancel()
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
+        live_translate_task["task"] = None
 
     async def _dispatch_quiet_prompt(prompt: str) -> None:
         quiet_state["enabled"] = True
@@ -584,6 +690,31 @@ async def run_voice_session(
             if q:
                 await _dispatch_quiet_prompt(q)
 
+    async def _on_open_settings() -> None:
+        from pathlib import Path
+
+        dlg_script = Path(__file__).resolve().parent / "ui" / "settings_dialog.py"
+        if not dlg_script.exists():
+            return
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            str(dlg_script),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        out_b, _ = await proc.communicate()
+        out = (out_b or b"").decode("utf-8", errors="replace").strip()
+        if out.startswith("SETTINGS_SAVED:"):
+            new_theme = out.split(":", 1)[1].strip()
+            reloaded = NodeConfig.load_or_create()
+            node_config.name = reloaded.name
+            node_config.wake_words = reloaded.wake_words
+            node_config.mesh_key = reloaded.mesh_key
+            node_config.visible = reloaded.visible
+            _on_wake_words_changed(node_config.wake_words)
+            if new_theme:
+                await eyes.set_theme(new_theme)
+
     eyes = EyesProcess(
         _on_eyes_click,
         _on_eyes_quit,
@@ -591,6 +722,7 @@ async def run_voice_session(
         on_toggle_terminal=_on_toggle_terminal,
         on_mesh_action=_on_mesh_action,
         on_quiet_action=_on_quiet_action,
+        on_open_settings=_on_open_settings,
         on_theme_changed=quiet_hud.set_theme,
         theme=eye_theme,
     )
@@ -647,9 +779,19 @@ async def run_voice_session(
             await quiet_hud.show_text("Sakin Mod aktif — yanıtlar burada sessizce gösterilir.")
             return "Sakin mod açıldı; bundan sonraki yanıtlar yalnızca üst HUD bandında gösterilecek."
         if act == "off":
+            await _stop_live_translate()
             quiet_state["enabled"] = False
             quiet_hud.hide()
             return "Sakin mod kapatıldı; sesli yanıt tekrar aktif."
+        if act in ("live_translate_on", "live_translate_tr"):
+            await _start_live_translate("tr")
+            return "Canlı Çeviri HUD (Türkçeye) başlatıldı."
+        if act == "live_translate_en":
+            await _start_live_translate("en")
+            return "Canlı Çeviri HUD (İngilizceye) başlatıldı."
+        if act == "live_translate_off":
+            await _stop_live_translate()
+            return "Canlı Çeviri HUD durduruldu."
         if act == "read_screen":
             await _dispatch_quiet_prompt(
                 "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle."
@@ -671,7 +813,7 @@ async def run_voice_session(
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["on", "off", "read_screen", "listen_audio", "ask", "status"]},
+                "action": {"type": "string", "enum": ["on", "off", "read_screen", "listen_audio", "live_translate_tr", "live_translate_en", "live_translate_on", "live_translate_off", "ask", "status"]},
                 "question": {"type": "string", "description": "action='ask' ise sorulacak soru"},
             },
             "required": ["action"],
@@ -736,6 +878,7 @@ async def run_voice_session(
             while not enter_queue.empty():
                 enter_queue.get_nowait()
     finally:
+        await _stop_live_translate()
         await mesh.stop()
         reader_task.cancel()
         usb_task.cancel()

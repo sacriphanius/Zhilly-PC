@@ -25,6 +25,7 @@ class EyesProcess:
         on_toggle_terminal: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_mesh_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
         on_quiet_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
+        on_open_settings: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_theme_changed: Optional[Callable[[str], None]] = None,
         theme: str = "cyber",
     ) -> None:
@@ -34,6 +35,7 @@ class EyesProcess:
         self._on_toggle_terminal = on_toggle_terminal
         self._on_mesh_action = on_mesh_action
         self._on_quiet_action = on_quiet_action
+        self._on_open_settings = on_open_settings
         self._on_theme_changed = on_theme_changed
         self._theme = self._resolve_initial_theme(theme)
         self._idle_sound_enabled = True
@@ -109,6 +111,9 @@ class EyesProcess:
             elif line.strip().startswith(b"QUIET_"):
                 if self._on_quiet_action:
                     await self._on_quiet_action(line.decode("utf-8", errors="replace").strip())
+            elif line.strip() == b"OPEN_SETTINGS":
+                if self._on_open_settings:
+                    asyncio.create_task(self._on_open_settings())
             elif line.strip().startswith(b"THEME_SET:"):
                 t_key = line.decode("utf-8", errors="replace").strip().split(":", 1)[1].strip().lower()
                 if t_key in VALID_THEMES:

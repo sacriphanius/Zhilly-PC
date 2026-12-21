@@ -6,6 +6,22 @@ from pathlib import Path
 from mcp.registry import McpRegistry
 
 NOTES_PATH = Path.home() / ".config" / "xiaozhi-cardputer" / "notes.json"
+ROUTINES_FILE = Path.home() / ".config" / "zhilly-pc" / "routines.json"
+
+
+def _load_routines() -> dict[str, str]:
+    try:
+        data = json.loads(ROUTINES_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items()}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_routines(routines: dict[str, str]) -> None:
+    ROUTINES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ROUTINES_FILE.write_text(json.dumps(routines, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _load_notes() -> list[dict]:
@@ -84,6 +100,39 @@ def register_notes_tools(registry: McpRegistry) -> None:
         },
         notes_ops,
     )
+    async def routine_ops(action: str, name: str = "", steps: str = "") -> str:
+        act = action.strip().lower()
+        routines = _load_routines()
+        key = name.strip().lower()
+        if act == "save":
+            if not key or not steps.strip():
+                return "Rutin adı ve adımları (steps) belirtilmelidir."
+            routines[key] = steps.strip()
+            _save_routines(routines)
+            return f"Rutin kaydedildi: '{key}' -> {steps.strip()}"
+        if act == "list":
+            if not routines:
+                return "Kayıtlı rutin yok."
+            return "Kayıtlı rutinler:\n" + "\n".join(f"- {k}: {v}" for k, v in sorted(routines.items()))
+        if act == "delete":
+            if key not in routines:
+                return f"'{key}' adında rutin bulunamadı."
+            del routines[key]
+            _save_routines(routines)
+            return f"Rutin silindi: '{key}'"
+        if act == "run":
+            if key not in routines:
+                for rk, rv in routines.items():
+                    if key and key in rk:
+                        key, steps = rk, rv
+                        break
+                else:
+                    return f"'{name}' adında rutin bulunamadı."
+            else:
+                steps = routines[key]
+            return f"Rutin '{key}' adımları (bunları sırayla MCP araçlarınla uygula):\n{steps}"
+        return "Geçersiz işlem: save, run, list veya delete kullanın."
+
     registry.register(
         "set_reminder",
         "Belirtilen dakika sonra masaüstü bildirimi ve terminal uyarısıyla hatırlatma yapar.",
@@ -96,4 +145,18 @@ def register_notes_tools(registry: McpRegistry) -> None:
             "required": ["minutes", "message"],
         },
         set_reminder,
+    )
+    registry.register(
+        "routine_ops",
+        "Kullanıcının çok adımlı kişisel rutinlerini/makrolarını kaydeder, listeler, siler veya çalıştırır (ör. 'sabah rutini').",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["save", "run", "list", "delete"]},
+                "name": {"type": "string", "description": "Rutin adı (ör. sabah, oyun, calisma)"},
+                "steps": {"type": "string", "description": "action='save' için rutin adımları"},
+            },
+            "required": ["action"],
+        },
+        routine_ops,
     )

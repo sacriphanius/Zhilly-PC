@@ -156,6 +156,7 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
 
 - **Screen, Camera, Recording & EXIF:**
   - *"What's on my screen? / Read the right side of the screen"* (`capture_screen`, `read_screen`)
+  - *"Take a screenshot and save it to Desktop"* (`take_screenshot`)
   - *"Click on 'Submit' / Scroll down"* (`click_text`, `window_app`)
   - *"Start screen recording / Start audio recording / Stop recording"* (`screen_record`)
   - *"Take a photo with the camera and describe it"* (`capture_camera`)
@@ -197,6 +198,10 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - *"Summarize capture.pcap / Look up CVE-2024-XXXX"* (`pcap_summary`, `cve_lookup`)
   - *"Audit strings in binary.bin / Check persistence services / Check privacy exposure"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
   - *"Decode this Base64 / Hex string"* (`decode_helper`)
+  - *"Who is on my LAN? / Save trusted LAN baseline / Check for new unknown devices"* (`lan_inventory`, `lan_baseline`)
+  - *"Audit open ports on 192.168.1.10 / Check ARP spoofing / Check DNS & DHCP"* (`lan_port_audit`, `arp_spoof_check`, `dns_dhcp_check`)
+  - *"Scan nearby Wi-Fi for weak encryption or Evil Twin / Audit my router / Why is internet slow?"* (`wifi_audit`, `router_audit`, `net_health`)
+  - *"Broadcast a security alert to all Zhilly Mesh devices"* (`mesh_security_alert`)
 
 - **Zhilly Mesh (Multi-Device LAN Control):**
   - *"Scan for other Zhilly devices on the network"* (`mesh_peers`)
@@ -210,7 +215,12 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - *"Switch eye theme to Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber"* (`set_eye_theme`)
 
 - **Quiet Mode (Silent 2-Line Top HUD):**
-  - *"Enter quiet mode / Read screen in quiet mode / Listen to system audio in quiet mode / Exit quiet mode"* (`quiet_mode`)
+  - *"Enter quiet mode / Read screen in quiet mode / Listen to system audio in quiet mode / Start live translation HUD / Exit quiet mode"* (`quiet_mode`)
+  - *"In quiet mode, from now on translate everything you hear on my computer into Turkish / English"* (`quiet_mode`, voice-only; stop with *"stop live translation"*)
+
+- **Screen Region & Personal Routines:**
+  - *"Let me select an area on screen and read/translate it"* (`read_screen_region`)
+  - *"Save my morning routine: open Firefox, check exchange rates, and read my notes / Run my morning routine"* (`routine_ops`)
 
 ### Eye & Visor Themes & Cross-Distro Audio
 - **7 Live-Switchable Eye Themes:** Switch instantly between **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`), and **Classic Sprite** (`classic`) via **Right-Click -> Tema** or voice (`set_eye_theme`). Your selection is persisted in `~/.config/zhilly-pc/visor_theme.json`.
@@ -220,6 +230,7 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
 - **Quiet Mode (`quiet_mode` / Right-Click -> Sakin Mod):** Mutes speaker TTS playback and displays all replies in a sleek, theme-synced **2-line top-of-screen HUD banner** with automatic pagination (pauses on hover). Includes one-click **Read Screen**, **Listen & Explain**, and **Ask in Quiet Mode...** text input.
 - **Song Recognition (`identify_song`):** Checks `playerctl` first, then captures system audio (`@DEFAULT_MONITOR@`) or microphone input and identifies the song via **ShazamIO** (zero API keys) with a direct YouTube search link ready to open in your browser.
 - **System Audio Listening (`listen_system_audio`):** Listens directly to your computer's speaker/headphone output (`@DEFAULT_MONITOR@`), transcribes speech via local `faster-whisper` or `vosk` (or identifies music via `shazamio`), and explains the topic or song.
+- **Live Translation HUD & Settings Panel:** Say *"in quiet mode, translate everything you hear into Turkish (or English)"* and Zhilly streams your computer's audio in 4-second chunks and prints the translation on the 2-line top HUD (voice-only, no menu entry), run `zilli --doctor` to diagnose dependencies, update with `zilli-update`, install English Vosk via `./install.sh --en`, or open **Right-Click -> Ayarlar & Durum...**.
 
 ### Zhilly Mesh (LAN Architecture & Ports)
 Multiple Zhilly instances on the same local network can discover each other on demand and exchange messages, clipboard text, files (up to 25 MB), or full remote MCP tool commands:
@@ -346,6 +357,7 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
 
 - **Ekran, Kamera, Kayıt ve EXIF:**
   - *"Ekranda ne var? / Ekranın sağ tarafını oku"* (`capture_screen`, `read_screen`)
+  - *"Ekran görüntüsü al ve Masaüstüne kaydet"* (`take_screenshot`)
   - *"'Gönder' butonuna tıkla / Sayfayı aşağı kaydır"* (`click_text`, `window_app`)
   - *"Ekran kaydı başlat / Ses kaydı başlat / Kaydı durdur"* (`screen_record`)
   - *"Kameradan fotoğraf çek ve ne gördüğünü anlat"* (`capture_camera`)
@@ -387,6 +399,10 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
   - *"capture.pcap dosyasını özetle / CVE-2024-XXXX zafiyetini araştır"* (`pcap_summary`, `cve_lookup`)
   - *"binary.bin içindeki metinleri tara / Başlangıç servislerini denetle / Gizlilik sızıntısı kontrolü yap"* (`binary_strings_audit`, `persistence_audit`, `privacy_check`)
   - *"Bu Base64 / Hex metnini çöz"* (`decode_helper`)
+  - *"Ağımda kimler var? / Güvenilir ağ listesini kaydet / Yeni yabancı cihaz var mı?"* (`lan_inventory`, `lan_baseline`)
+  - *"192.168.1.10 açık portlarını tara / ARP spoofing kontrolü yap / DNS ve DHCP kontrolü yap"* (`lan_port_audit`, `arp_spoof_check`, `dns_dhcp_check`)
+  - *"Çevredeki Wi-Fi ağlarını tara (zayıf şifre / Evil Twin) / Router güvenliğini denetle / İnternet neden yavaş?"* (`wifi_audit`, `router_audit`, `net_health`)
+  - *"Tüm Zhilly Mesh cihazlarına güvenlik uyarısı gönder"* (`mesh_security_alert`)
 
 - **Zhilly Mesh (Aynı Ağda Çoklu Cihaz Kontrolü):**
   - *"Ağdaki diğer Zhilly cihazlarını tara / kimler çevrimiçi?"* (`mesh_peers`)
@@ -400,7 +416,11 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
   - *"Göz temasını Jarvis / Matrix / KITT / Anime / Stealth / Classic / Cyber yap"* (`set_eye_theme`)
 
 - **Sakin Mod (Sessiz 2 Satırlık Üst HUD Bandı):**
-  - *"Sakin moda geç / Sakin modda ekranı oku ve anlat / Sakin modda dinle ve anlat / Sakin moddan çık"* (`quiet_mode`)
+  - *"Sakin moda geç / Sakin modda ekranı oku ve anlat / Sakin modda dinle ve anlat / Canlı çeviri HUD başlat / Sakin moddan çık"* (`quiet_mode`)
+
+- **Bölge Seçerek Okuma ve Kişisel Rutinler:**
+  - *"Ekrandan bir bölge seçeyim, orayı oku ve çevir"* (`read_screen_region`)
+  - *"Sabah rutinimi kaydet: Firefox'u aç, döviz kurlarını söyle ve notlarımı oku / Sabah rutinimi çalıştır"* (`routine_ops`)
 
 ### Göz & Vizör Temaları ve Çoklu Dağıtım Ses Uyumluluğu
 - **7 Canlı Seçilebilir Göz Teması:** **Sağ Tık -> Tema** menüsünden veya sesli komutla (`set_eye_theme`) **Cyber Visor** (`cyber`), **JARVIS / Arc Reactor** (`jarvis`), **KITT / Synthwave** (`kitt`), **Matrix / Retro CRT** (`matrix`), **Anime / Kawaii Bot** (`anime`), **Stealth / Ghost** (`stealth`) ve **Classic Sprite** (`classic`) temaları arasında anında geçiş yapabilirsiniz. Seçiminiz `~/.config/zhilly-pc/visor_theme.json` dosyasında saklanır.
@@ -410,6 +430,7 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
 - **Sakin Mod (`quiet_mode` / Sağ Tık -> Sakin Mod):** Hoparlörden çıkan TTS sesini tamamen susturur ve tüm yanıtları ekranın en üstünde aktif göz temanızla uyumlu **2 satırlık şeffaf HUD bandında** gösterir (uzun yanıtlar otomatik sayfalama ile akar, fareyle üzerine gelince durur). Menüde tek tıkla **Ekranı Oku ve Anlat**, **Ekrandakini Dinle ve Anlat** ve yazılı **Sakin Modda Soru Sor...** seçenekleri yer alır.
 - **Şarkı Tanıma (`identify_song`):** Önce `playerctl`, ardından doğrudan sistem sesini (`@DEFAULT_MONITOR@`) veya mikrofonu dinleyerek **ShazamIO** (API anahtarsız) ile şarkıyı/sanatçıyı bulur ve onayınızla YouTube'da tarayıcıda arar.
 - **Bilgisayar Sesini Dinleme (`listen_system_audio`):** Tarayıcıdan, videodan veya toplantıdan çıkan sistem sesini (`@DEFAULT_MONITOR@`) doğrudan yakalar; konuşma/konu varsa yerel `faster-whisper` veya `vosk` ile çözer, müzikse `shazamio` ile tanır ve size özetleyip açıklar.
+- **Canlı Çeviri HUD, Tanı ve Ayarlar:** *"Sakin modda bilgisayardan duyduğun her şeyi Türkçeye (veya İngilizceye) çevir"* demeniz yeterli: Zhilly bilgisayar sesini 4 saniyelik parçalar halinde dinleyip çeviriyi üst HUD bandına yazar (yalnızca sesli komutla, menüde seçenek yoktur). Ayrıca `zilli --doctor` ile sistem sağlık kontrolü yapabilir, `zilli-update` ile güncelleyebilir, `./install.sh --en` ile İngilizce uyandırma modeli kurabilir veya **Sağ Tık -> Ayarlar & Durum...** panelini açabilirsiniz.
 
 ### Zhilly Mesh (Ağ Mimarisi ve Portlar)
 Aynı yerel ağdaki (LAN) birden fazla Zhilly cihazı yalnızca sen istediğinde birbirini keşfedip mesaj, pano, dosya (25 MB'a kadar) ve tam yetkili MCP komutları paylaşabilir:

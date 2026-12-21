@@ -8,6 +8,15 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 DEFAULT_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3"
+EN_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-en-us-0.15"
+
+
+def _resolve_vosk_model(model_path: Path) -> Path:
+    if model_path.exists():
+        return model_path
+    if EN_VOSK_MODEL.exists():
+        return EN_VOSK_MODEL
+    return model_path
 
 
 DEFAULT_WAKE_TOKENS = {
@@ -36,8 +45,9 @@ class WakeWordDetector:
         self._last_partial = ""
         self._tokens: set[str] = set(DEFAULT_WAKE_TOKENS)
         self.set_wake_words(wake_words)
-        if not model_path.exists():
-            logger.warning("Vosk modeli bulunamadı: %s", model_path)
+        resolved_model = _resolve_vosk_model(model_path)
+        if not resolved_model.exists():
+            logger.warning("Vosk modeli bulunamadı: %s", resolved_model)
             return
         try:
             from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -46,7 +56,7 @@ class WakeWordDetector:
             return
         try:
             SetLogLevel(-1)
-            self._rec = KaldiRecognizer(Model(str(model_path)), sample_rate)
+            self._rec = KaldiRecognizer(Model(str(resolved_model)), sample_rate)
             self.enabled = True
             logger.info("Sesle uyandırma aktif: %s (Vosk).", ", ".join(sorted(self._tokens)[:3]))
         except Exception as exc:

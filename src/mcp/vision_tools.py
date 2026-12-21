@@ -141,6 +141,23 @@ async def _replay_strokes(strokes: list[list[tuple[int, int]]], step_delay: floa
 
 
 def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = None) -> None:
+    async def take_screenshot(mode: str = "fullscreen", filename: str = "") -> str:
+        desktop = Path.home() / "Masaüstü"
+        if not desktop.exists():
+            desktop = Path.home() / "Desktop"
+        desktop.mkdir(parents=True, exist_ok=True)
+        if filename.strip():
+            safe_name = Path(filename.strip()).name
+            if not safe_name.lower().endswith(".png"):
+                safe_name += ".png"
+        else:
+            safe_name = time.strftime("ekran_goruntusu_%Y%m%d_%H%M%S.png")
+        out_path = desktop / safe_name
+        err = await _take_screenshot(out_path, mode)
+        if err:
+            return err
+        return f"Ekran görüntüsü Masaüstüne kaydedildi: {out_path}"
+
     async def capture_screen(mode: str = "fullscreen") -> str:
         win_title = ""
         if shutil.which("xdotool"):
@@ -609,6 +626,71 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
             "required": ["path"],
         },
         strip_exif,
+    )
+
+    async def read_screen_region() -> str:
+        selector_script = Path(__file__).resolve().parents[1] / "ui" / "region_selector.py"
+        if not selector_script.exists():
+            return json.dumps({"ok": False, "error": "Bölge seçici betiği bulunamadı."}, ensure_ascii=False)
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            out_path = tf.name
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                str(selector_script),
+                out_path,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out_b, _ = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+            res_line = (out_b or b"").decode("utf-8", errors="replace").strip()
+            if not res_line.startswith("OK:"):
+                Path(out_path).unlink(missing_ok=True)
+                return json.dumps({"ok": False, "error": "Bölge seçimi iptal edildi."}, ensure_ascii=False)
+
+            ocr_text = ""
+            if shutil.which("tesseract"):
+                t_proc = await asyncio.create_subprocess_exec(
+                    "tesseract",
+                    out_path,
+                    "stdout",
+                    "-l",
+                    "tur+eng",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                t_out, _ = await t_proc.communicate()
+                ocr_text = (t_out or b"").decode("utf-8", errors="replace").strip()
+            return json.dumps(
+                {
+                    "ok": True,
+                    "path": out_path,
+                    "text": ocr_text,
+                    "hint": "Seçilen alandaki metin veya kod/hata çıkarıldı; kullanıcının isteğine göre çevir, açıkla veya özetle.",
+                },
+                ensure_ascii=False,
+            )
+        except Exception as exc:
+            Path(out_path).unlink(missing_ok=True)
+            return json.dumps({"ok": False, "error": f"Bölge okuma hatası: {exc}"}, ensure_ascii=False)
+
+    registry.register(
+        "take_screenshot",
+        "Ekran görüntüsü (fullscreen veya window) alıp doğrudan Masaüstüne PNG dosyası olarak kaydeder.",
+        {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["fullscreen", "window"]},
+                "filename": {"type": "string", "description": "İsteğe bağlı dosya adı"},
+            },
+        },
+        take_screenshot,
+    )
+    registry.register(
+        "read_screen_region",
+        "Kullanıcının fareyle ekranda seçeceği dikdörtgen bölgenin görüntüsünü alıp OCR ile metnini okur (çeviri, hata açıklama veya özet için).",
+        {"type": "object", "properties": {}},
+        read_screen_region,
     )
 
     async def cleanup_recording() -> None:

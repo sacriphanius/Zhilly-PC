@@ -23,51 +23,86 @@ def _sha256(path: Path) -> str:
 
 
 def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None:
-    async def url_safety(url: str) -> str:
+    async def url_safety(url: str, no_fetch: bool = False) -> str:
         if not url.startswith(("http://", "https://")):
             return "Hata: Yalnızca http:// veya https:// adresleri analiz edilebilir."
 
         parsed = urllib.parse.urlparse(url)
-        host = parsed.hostname or ""
+        host = (parsed.hostname or "").lower()
         warnings: list[str] = []
         if parsed.scheme == "http":
             warnings.append("Şifresiz HTTP bağlantısı")
-        if "xn--" in host.lower():
-            warnings.append("Punycode (benzer alan adı taklidi riski)")
+        if parsed.username or parsed.password:
+            warnings.append("URL içinde '@' kullanıcı adı gizleme hilesi (gerçek hedef '@' sonrasıdır)")
+        if "xn--" in host or any(ord(ch) > 127 for ch in host):
+            warnings.append("Punycode / Unicode homoglyph (benzer harf taklidi riski)")
         if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", host):
             warnings.append("Alan adı yerine doğrudan IP adresi")
         if host.count(".") >= 4:
             warnings.append("Çok fazla alt alan adı")
 
+        risky_tlds = (".zip", ".mov", ".tk", ".ml", ".ga", ".cf", ".gq", ".top", ".xyz", ".click", ".cam", ".loan", ".rest")
+        if host.endswith(risky_tlds):
+            warnings.append(f"Yüksek phishing riskli alan adı uzantısı ({Path(host).suffix})")
+
+        shorteners = {"bit.ly", "tinyurl.com", "t.co", "is.gd", "rb.gy", "cutt.ly", "ow.ly", "goo.gl"}
+        if host in shorteners:
+            warnings.append("Kısaltılmış URL (hedef adres gizlenmiş)")
+
+        brands = (
+            "google", "apple", "microsoft", "paypal", "binance", "steam", "github",
+            "instagram", "facebook", "whatsapp", "netflix", "amazon",
+            "garanti", "akbank", "isbank", "ziraat", "yapikredi", "enpara", "papara", "edevlet",
+        )
+        official_roots = {
+            f"{b}{tld}"
+            for b in brands
+            for tld in (".com", ".com.tr", ".org", ".net", ".io")
+        } | {"turkiye.gov.tr", "steampowered.com"}
+        reg_domain = ".".join(host.split(".")[-2:]) if host.count(".") >= 1 else host
+        if host not in official_roots and reg_domain not in official_roots:
+            for b in brands:
+                if b in host:
+                    warnings.append(f"Marka/kurum taklidi şüphesi ('{b}' resmi olmayan alan adında geçiyor)")
+                    break
+
         hops = [url]
         final_url = url
         status = None
-        try:
-            async with aiohttp.ClientSession(
-                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
-            ) as session:
-                current = url
-                for _ in range(5):
-                    async with session.head(
-                        current, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=6)
-                    ) as resp:
-                        status = resp.status
-                        loc = resp.headers.get("Location")
-                        if loc and status in (301, 302, 303, 307, 308):
-                            nxt = urllib.parse.urljoin(current, loc)
-                            hops.append(nxt)
-                            current = nxt
-                            final_url = nxt
-                        else:
-                            final_url = str(resp.url)
-                            break
-        except Exception as exc:
-            warnings.append(f"Bağlantı kontrolü tamamlanamadı: {exc}")
+        if not no_fetch:
+            try:
+                async with aiohttp.ClientSession(
+                    headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"}
+                ) as session:
+                    current = url
+                    for _ in range(5):
+                        async with session.head(
+                            current, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=6)
+                        ) as resp:
+                            status = resp.status
+                            loc = resp.headers.get("Location")
+                            if loc and status in (301, 302, 303, 307, 308):
+                                nxt = urllib.parse.urljoin(current, loc)
+                                hops.append(nxt)
+                                current = nxt
+                                final_url = nxt
+                            else:
+                                final_url = str(resp.url)
+                                break
+            except Exception as exc:
+                warnings.append(f"Bağlantı kontrolü tamamlanamadı: {exc}")
+
+        risk_level = "Düşük"
+        if len(warnings) >= 2:
+            risk_level = "Yüksek"
+        elif len(warnings) == 1:
+            risk_level = "Orta"
 
         return json.dumps(
             {
                 "input_url": url,
                 "final_url": final_url,
+                "risk_level": risk_level,
                 "redirect_hops": hops,
                 "http_status": status,
                 "warnings": warnings,
@@ -346,10 +381,13 @@ def register_security_tools(registry: McpRegistry, guard: SecurityGuard) -> None
 
     registry.register(
         "url_safety",
-        "Şüpheli/kısaltılmış bir linki açmadan önce yönlendirme zincirini, Punycode/IP risklerini ve gerçek hedef URL'yi kontrol eder.",
+        "Şüpheli/kısaltılmış bir linki açmadan önce phishing (marka taklidi, '@' hilesi, riskli TLD), Punycode/homoglyph, IP ve yönlendirme zincirini kontrol eder.",
         {
             "type": "object",
-            "properties": {"url": {"type": "string"}},
+            "properties": {
+                "url": {"type": "string"},
+                "no_fetch": {"type": "boolean", "description": "True ise hiç ağ isteği atmadan yalnızca statik phishing analizi yapar"},
+            },
             "required": ["url"],
         },
         url_safety,

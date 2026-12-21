@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import logging
 
+from doctor import run_doctor
 from identity import DeviceIdentity
 from ota_auth import check_ota_and_activate
 from ws_client import run_voice_session
@@ -56,7 +57,14 @@ if __name__ == "__main__":
             action="store_true",
             help="STANDBY'da 10 dakikada bir çıkan boşta robot seslerini kapat",
         )
+        parser.add_argument(
+            "--doctor",
+            action="store_true",
+            help="Sistem, ses, görsel arayüz ve bağımlılık kontrollerini çalıştır",
+        )
         args = parser.parse_args()
+        if args.doctor:
+            raise SystemExit(run_doctor())
         asyncio.run(
             run(
                 show_eyes=not args.no_eyes,

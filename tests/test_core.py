@@ -279,6 +279,151 @@ class TestCore(unittest.TestCase):
             "@DEFAULT_MONITOR@" in captured_cmds[0] or "stream.capture.sink=true" in captured_cmds[0]
         )
 
+    def test_routine_ops_and_doctor(self):
+        from unittest.mock import patch
+        from mcp.notes_tools import register_notes_tools
+        import doctor
+
+        reg = McpRegistry()
+        register_notes_tools(reg)
+        with tempfile.TemporaryDirectory() as tmp:
+            rfile = Path(tmp) / "routines.json"
+            with patch("mcp.notes_tools.ROUTINES_FILE", rfile):
+                res_save = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 11,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "routine_ops",
+                                "arguments": {"action": "save", "name": "sabah", "steps": "notlari oku"},
+                            },
+                        }
+                    )
+                )
+                self.assertIn("kaydedildi", res_save["result"]["content"][0]["text"])
+
+                res_run = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 12,
+                            "method": "tools/call",
+                            "params": {"name": "routine_ops", "arguments": {"action": "run", "name": "sabah"}},
+                        }
+                    )
+                )
+                self.assertIn("notlari oku", res_run["result"]["content"][0]["text"])
+
+                res_del = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 13,
+                            "method": "tools/call",
+                            "params": {"name": "routine_ops", "arguments": {"action": "delete", "name": "sabah"}},
+                        }
+                    )
+                )
+                self.assertIn("silindi", res_del["result"]["content"][0]["text"])
+
+        self.assertIn(doctor.run_doctor(), (0, 1))
+
+    def test_lan_security_tools(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp.lan_security_tools import register_lan_security_tools
+
+        reg = McpRegistry()
+        register_lan_security_tools(reg)
+
+        res_ext = asyncio.run(
+            reg.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 14,
+                    "method": "tools/call",
+                    "params": {"name": "lan_port_audit", "arguments": {"target": "8.8.8.8"}},
+                }
+            )
+        )
+        self.assertIn("Yalnızca yerel/özel IP", res_ext["result"]["content"][0]["text"])
+
+        fake_neigh = "192.168.1.1 dev wlan0 lladdr aa:bb:cc:dd:ee:ff REACHABLE\n192.168.1.50 dev wlan0 lladdr b8:27:eb:11:22:33 STALE"
+        with tempfile.TemporaryDirectory() as tmp:
+            tfile = Path(tmp) / "trusted.json"
+            with patch("mcp.lan_security_tools.TRUSTED_LAN_FILE", tfile), patch(
+                "mcp.lan_security_tools._run_cmd", new=AsyncMock(return_value=fake_neigh)
+            ):
+                res_inv = asyncio.run(
+                    reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "lan_inventory", "arguments": {}}}
+                    )
+                )
+                self.assertIn("Raspberry Pi", res_inv["result"]["content"][0]["text"])
+
+                res_save = asyncio.run(
+                    reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 16, "method": "tools/call", "params": {"name": "lan_baseline", "arguments": {"action": "save"}}}
+                    )
+                )
+                self.assertIn("2 cihaz", res_save["result"]["content"][0]["text"])
+
+    def test_url_safety_phishing_checks(self):
+        from mcp.security_tools import register_security_tools
+        from security.guard import SecurityGuard
+
+        reg = McpRegistry()
+        register_security_tools(reg, SecurityGuard())
+        res = asyncio.run(
+            reg.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 17,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "url_safety",
+                        "arguments": {"url": "https://google.com@edevlet-giris.xyz/login", "no_fetch": True},
+                    },
+                }
+            )
+        )
+        data = json.loads(res["result"]["content"][0]["text"])
+        self.assertEqual(data["risk_level"], "Yüksek")
+        self.assertTrue(any("@" in w for w in data["warnings"]))
+        self.assertTrue(any("taklidi" in w for w in data["warnings"]))
+
+    def test_take_screenshot_saves_to_desktop(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp.vision_tools import register_vision_tools
+
+        reg = McpRegistry()
+        register_vision_tools(reg)
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            (fake_home / "Desktop").mkdir()
+
+            async def fake_shot(out_path, mode="fullscreen"):
+                out_path.write_bytes(b"PNGDATA")
+                return None
+
+            with patch("mcp.vision_tools.Path.home", return_value=fake_home), patch(
+                "mcp.vision_tools._take_screenshot", new=AsyncMock(side_effect=fake_shot)
+            ):
+                res = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 18,
+                            "method": "tools/call",
+                            "params": {"name": "take_screenshot", "arguments": {"filename": "test_ekran"}},
+                        }
+                    )
+                )
+            txt = res["result"]["content"][0]["text"]
+            self.assertIn("kaydedildi", txt)
+            self.assertTrue((fake_home / "Desktop" / "test_ekran.png").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

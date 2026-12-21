@@ -22,13 +22,26 @@ else
     python3 -m pip install --user -r "$REPO_DIR/requirements.txt" vosk yt-dlp
 fi
 
-echo "[3/5] Vosk Türkçe uyandırma modeli kontrol ediliyor..."
+echo "[3/5] Vosk uyandırma modeli kontrol ediliyor (TR / EN)..."
 VOSK_DIR="$HOME/.cache/vosk"
-if [ ! -d "$VOSK_DIR/vosk-model-small-tr-0.3" ]; then
-    mkdir -p "$VOSK_DIR"
-    curl -L -o "$VOSK_DIR/model.zip" "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip"
-    unzip -q -o "$VOSK_DIR/model.zip" -d "$VOSK_DIR"
-    rm -f "$VOSK_DIR/model.zip"
+VOSK_LANG="${ZHILLY_LANG:-tr}"
+if [ "${1:-}" = "--en" ]; then
+    VOSK_LANG="en"
+fi
+if [ "$VOSK_LANG" = "en" ]; then
+    if [ ! -d "$VOSK_DIR/vosk-model-small-en-us-0.15" ]; then
+        mkdir -p "$VOSK_DIR"
+        curl -L -o "$VOSK_DIR/model.zip" "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+        unzip -q -o "$VOSK_DIR/model.zip" -d "$VOSK_DIR"
+        rm -f "$VOSK_DIR/model.zip"
+    fi
+else
+    if [ ! -d "$VOSK_DIR/vosk-model-small-tr-0.3" ]; then
+        mkdir -p "$VOSK_DIR"
+        curl -L -o "$VOSK_DIR/model.zip" "https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip"
+        unzip -q -o "$VOSK_DIR/model.zip" -d "$VOSK_DIR"
+        rm -f "$VOSK_DIR/model.zip"
+    fi
 fi
 
 echo "[4/5] Global 'zilli' ve 'zilli-wake' komutları oluşturuluyor..."
@@ -62,6 +75,20 @@ case "${1:-status}" in
 esac
 EOF
 chmod +x "$HOME/.local/bin/zilli-service"
+
+cat << EOF > "$HOME/.local/bin/zilli-update"
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$REPO_DIR"
+git pull --ff-only
+if python3 -m pip install --help 2>/dev/null | grep -q "break-system-packages"; then
+    python3 -m pip install --user --break-system-packages -r "$REPO_DIR/requirements.txt"
+else
+    python3 -m pip install --user -r "$REPO_DIR/requirements.txt"
+fi
+echo "Zhilly PC güncellendi."
+EOF
+chmod +x "$HOME/.local/bin/zilli-update"
 
 mkdir -p "$HOME/.config/systemd/user"
 sed "s|__REPO_DIR__|$REPO_DIR|g" "$REPO_DIR/systemd/zhilly-pc.service" > "$HOME/.config/systemd/user/zhilly-pc.service"
