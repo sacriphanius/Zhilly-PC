@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/zhilly-icon.png" alt="Zhilly PC — XiaoZhi AI Linux Voice Desktop Assistant" width="140" />
+  <img src="assets/zhilly-banner.png" alt="Zhilly Assistant — XiaoZhi AI Linux Voice Desktop Assistant" width="720" />
   <h1>Zhilly PC</h1>
   <p><strong>XiaoZhi AI Powered Linux Voice Desktop Assistant &amp; Blue Team Companion</strong></p>
   <p><strong>🔑 Zero API Keys Required • 💾 ~912 KB Disk Footprint • 🧠 ~47–160 MB Max RAM</strong></p>
@@ -34,6 +34,19 @@
 ## English
 
 **Zhilly PC** is a lightweight, open-source voice desktop assistant that connects your Linux computer to **XiaoZhi AI** servers. It combines natural voice conversation with **MCP (Model Context Protocol)** desktop automation, screen OCR & clicking, document reading, and Blue Team security tools.
+
+### Full Capability Matrix (81 MCP Tools & System Controls)
+
+| Category | Capabilities | Tools / Controls |
+| :--- | :--- | :--- |
+| **System & Files** | CPU/RAM/disk status, process & temp monitor, kill frozen apps, shell & background jobs, file/dir access, PDF/Markdown search & summary, git status/log/diff, Bluetooth, USB plug-in alert, standby sleep | `system_info`, `process_tools`, `run_shell`, `job_status`, `file_ops`, `find_docs`, `read_document`, `git_ops`, `bluetooth_ops`, `enter_sleep`, `watch_usb_devices` |
+| **Desktop & Audio** | App/URL launch, window list/focus/move/close, typing/keys/scroll, KDE brightness/desktops/Wi-Fi, screen lock, clipboard, notifications, scene modes, volume/media, ambient audio, YouTube MP3/MP4 download, ShazamIO song ID, system audio listener | `window_app`, `kde_control`, `power_session`, `clipboard_ops`, `notify_user`, `run_scene`, `audio_media`, `media_stream`, `ambient_audio`, `media_download`, `identify_song`, `listen_system_audio` |
+| **Screen, Camera & EXIF** | Full/window OCR, region-filtered OCR, drag-to-select region OCR, save PNG screenshot to Desktop, click text on screen, drag mouse, screen+audio recording, webcam capture, EXIF inspection & hidden message alert, EXIF stripping | `capture_screen`, `read_screen`, `read_screen_region`, `take_screenshot`, `click_text`, `drag_mouse`, `screen_record`, `capture_camera`, `read_exif`, `strip_exif` |
+| **Krita & Video Studio** | AI edge-sketch drawing, coordinate path drawing, Krita Bridge canvas/layer/SVG vector, CLI format conversion, Krita shortcuts; FFmpeg silence removal, trim/speed/9:16 Shorts/audio enhance/blur/watermark/thumbnail/GIF/subtitles, merge, Whisper `.srt` | `draw_sketch`, `draw_path`, `krita_studio`, `krita_convert`, `krita_shortcut`, `video_remove_silence`, `video_edit`, `video_merge`, `video_subtitle` |
+| **Cyber Security (Blue Team & LAN)** | LAN device inventory, trusted baseline & unknown device alert, local port audit, ARP spoofing/MITM check, DNS/DHCP check, Wi-Fi weak encryption & Evil Twin scan, router UPnP/Telnet check, internet/DNS speed health; anti-phishing URL check, file SHA-256/ClamAV, 1-sec network quarantine, PCAP summary, CVE lookup, binary strings, mic/cam privacy check, open sockets, startup persistence, Base64/Hex/JWT decode | `lan_inventory`, `lan_baseline`, `lan_port_audit`, `arp_spoof_check`, `dns_dhcp_check`, `wifi_audit`, `router_audit`, `net_health`, `url_safety`, `file_safety`, `network_quarantine`, `pcap_summary`, `cve_lookup`, `binary_strings_audit`, `privacy_check`, `net_audit`, `persistence_audit`, `decode_helper` |
+| **Zhilly Mesh (LAN)** | On-demand UDP `47777` discovery, HMAC-SHA256 TCP `47778` P2P channel, custom node name & live wake word, TTS/notification messaging, clipboard & file push/pull (25 MB), full remote MCP execution, Mesh-wide security alerts | `mesh_peers`, `mesh_config`, `mesh_say`, `mesh_send`, `mesh_pull`, `mesh_exec`, `mesh_ask`, `mesh_security_alert` |
+| **Web, Memory & Gaming** | DuckDuckGo/YouTube search, web page & active browser tab reader, live FX/crypto rates, persistent notes, timed reminders, long-term memory, multi-step personal routines, DualShock 2 / PCSX2 game mode & combo macros | `search_web_links`, `fetch_page_text`, `read_current_page`, `rate_lookup`, `notes_ops`, `set_reminder`, `memory_ops`, `routine_ops`, `game_mode`, `game_profile`, `game_input` |
+| **UI, Quiet Mode & CLI** | 7 live eye themes (`cyber`, `jarvis`, `kitt`, `matrix`, `anime`, `stealth`, `classic`), emotions, transfer % bar, thinking timer, 2-line Quiet Mode HUD (TTS mute, voice live translation), Settings dialog, diagnostics & updater | `set_eye_theme`, `set_emotion`, `quiet_mode`, `zilli --doctor`, `zilli-wake`, `zilli-service`, `zilli-update`, `./install.sh --en` |
 
 ### Why Zhilly PC?
 - **Powered by XiaoZhi AI:** Uses XiaoZhi's cloud ASR, LLM (e.g., Qwen 3.6, DeepSeek V4), and TTS pipeline while keeping the Linux client lightweight (~40–160 MB RAM).
@@ -249,6 +262,19 @@ This project is licensed under the **GNU General Public License v3.0 (GPLv3)** �
 ## Türkçe
 
 **Zhilly PC**, Linux bilgisayarını **XiaoZhi AI** sunucusuna bağlayan hafif ve açık kaynaklı bir sesli masaüstü asistanıdır. Doğal Türkçe sesli sohbeti; **MCP (Model Context Protocol)** tabanlı masaüstü kontrolü, ekran okuma/tıklama, doküman özetleme ve **Blue Team (savunma)** araçlarıyla birleştirir.
+
+### Tüm Yetenekler Tablosu (81 MCP Aracı ve Sistem Kontrolleri)
+
+| Kategori | Yetenekler | Araçlar / Kontroller |
+| :--- | :--- | :--- |
+| **Sistem ve Dosyalar** | CPU/RAM/disk durumu, süreç ve sıcaklık izleme, donan uygulama kapatma, kabuk ve arka plan işleri, dosya/klasör erişimi, PDF/Markdown arama ve özetleme, Git durumu/log/diff, Bluetooth, USB takılma uyarısı, uyku modu | `system_info`, `process_tools`, `run_shell`, `job_status`, `file_ops`, `find_docs`, `read_document`, `git_ops`, `bluetooth_ops`, `enter_sleep`, `watch_usb_devices` |
+| **Masaüstü ve Ses** | Uygulama/URL açma, pencere listeleme/odaklama/taşıma/kapatma, yazı/tuş/kaydırma, KDE parlaklık/masaüstü/Wi-Fi, ekran kilitleme, pano, bildirim, sahne modları, ses/medya, ortam sesleri, YouTube MP3/MP4 indirme, ShazamIO şarkı tanıma, bilgisayar sesi dinleme | `window_app`, `kde_control`, `power_session`, `clipboard_ops`, `notify_user`, `run_scene`, `audio_media`, `media_stream`, `ambient_audio`, `media_download`, `identify_song`, `listen_system_audio` |
+| **Ekran, Kamera ve EXIF** | Tam/pencere OCR, bölge filtreli OCR, fareyle bölge seçip OCR, Masaüstüne PNG ekran görüntüsü kaydetme, ekrandaki yazıya tıklama, fare sürükleme, ekran+ses kaydı, webcam çekimi, EXIF okuma ve gizli metin uyarısı, EXIF temizleme | `capture_screen`, `read_screen`, `read_screen_region`, `take_screenshot`, `click_text`, `drag_mouse`, `screen_record`, `capture_camera`, `read_exif`, `strip_exif` |
+| **Krita ve Video Stüdyosu** | Yapay zeka eskiz çizimi, koordinat yolu çizimi, Krita Bridge tuval/katman/SVG vektör, CLI format dönüşümü, Krita kısayolları; FFmpeg sessizlik kesme, kırpma/hız/9:16 Shorts/stüdyo ses/bulanıklaştırma/filigran/thumbnail/GIF/altyazı gömme, birleştirme, Whisper `.srt` | `draw_sketch`, `draw_path`, `krita_studio`, `krita_convert`, `krita_shortcut`, `video_remove_silence`, `video_edit`, `video_merge`, `video_subtitle` |
+| **Siber Güvenlik (Mavi Takım & Ağ)** | LAN cihaz envanteri, güvenilir liste ve yabancı cihaz alarmı, yerel port tarama, ARP spoofing/MITM kontrolü, DNS/DHCP kontrolü, Wi-Fi zayıf şifre ve Evil Twin taraması, router UPnP/Telnet denetimi, internet/DNS hız teşhisi; anti-phishing URL analizi, dosya SHA-256/ClamAV, 1 sn ağ karantinası, PCAP özeti, CVE sorgu, binary string analizi, kamera/mikrofon gizlilik kontrolü, açık port/bağlantı, başlangıç servisleri, Base64/Hex/JWT çözme | `lan_inventory`, `lan_baseline`, `lan_port_audit`, `arp_spoof_check`, `dns_dhcp_check`, `wifi_audit`, `router_audit`, `net_health`, `url_safety`, `file_safety`, `network_quarantine`, `pcap_summary`, `cve_lookup`, `binary_strings_audit`, `privacy_check`, `net_audit`, `persistence_audit`, `decode_helper` |
+| **Zhilly Mesh (LAN)** | İsteğe bağlı UDP `47777` keşfi, HMAC-SHA256 TCP `47778` P2P kanal, özel cihaz adı ve anlık uyandırma kelimesi, sesli/bildirim mesajı, pano ve 25 MB dosya gönderme/çekme, uzak cihazda tam MCP çalıştırma, Mesh güvenlik uyarısı | `mesh_peers`, `mesh_config`, `mesh_say`, `mesh_send`, `mesh_pull`, `mesh_exec`, `mesh_ask`, `mesh_security_alert` |
+| **Web, Hafıza ve Oyun** | DuckDuckGo/YouTube arama, web sayfası ve aktif sekme okuma, anlık döviz/kripto kurları, kalıcı notlar, hatırlatıcılar, kalıcı hafıza, çok adımlı kişisel rutinler, DualShock 2 / PCSX2 oyun modu ve kombo makrolar | `search_web_links`, `fetch_page_text`, `read_current_page`, `rate_lookup`, `notes_ops`, `set_reminder`, `memory_ops`, `routine_ops`, `game_mode`, `game_profile`, `game_input` |
+| **Arayüz, Sakin Mod ve CLI** | 7 canlı göz teması (`cyber`, `jarvis`, `kitt`, `matrix`, `anime`, `stealth`, `classic`), duygular, transfer % çubuğu, düşünme sayacı, 2 satırlık Sakin Mod HUD (TTS susturma, sesli canlı çeviri), Ayarlar paneli, sistem tanı ve güncelleyici | `set_eye_theme`, `set_emotion`, `quiet_mode`, `zilli --doctor`, `zilli-wake`, `zilli-service`, `zilli-update`, `./install.sh --en` |
 
 ### Neden Zhilly PC?
 - **XiaoZhi AI Gücü:** ASR, LLM (Qwen 3.6, DeepSeek V4 vb.) ve TTS yükünü XiaoZhi sunucusunda bırakır; istemci yalnızca ~40–160 MB RAM tüketir.
