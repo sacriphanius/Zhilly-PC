@@ -6,9 +6,27 @@ import threading
 import time
 from pathlib import Path
 
+_SRC_DIR = str(Path(__file__).resolve().parents[1])
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from i18n import tr
+
 from PyQt5.QtCore import QPoint, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
-from PyQt5.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QWidget
+from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QTextCursor
+from PyQt5.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
 THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
@@ -45,6 +63,25 @@ EMOTION_COLORS = {
 }
 
 
+class _TerminalInput(QLineEdit):
+    def __init__(self, on_history, on_escape, parent=None) -> None:
+        super().__init__(parent)
+        self._on_history = on_history
+        self._on_escape = on_escape
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key_Up:
+            self._on_history(-1)
+            return
+        if event.key() == Qt.Key_Down:
+            self._on_history(1)
+            return
+        if event.key() == Qt.Key_Escape:
+            self._on_escape()
+            return
+        super().keyPressEvent(event)
+
+
 class CyberVisorWidget(QWidget):
     def __init__(self) -> None:
         super().__init__()
@@ -59,13 +96,18 @@ class CyberVisorWidget(QWidget):
         self._transfer_pct: int | None = None
         self._transfer_label: str = ""
         self._transfer_until: float = 0.0
-        self._thinking_label: str = "DÜŞÜNÜYOR"
+        self._thinking_label: str = tr("DÜŞÜNÜYOR", "THINKING")
         self._thinking_since: float = 0.0
         self._theme: str = self._load_theme()
         self._drag_start: QPoint | None = None
         self._win_start: QPoint | None = None
         self._moved = False
         self._cmds: "queue.Queue[str]" = queue.Queue()
+        self._terminal_mode = False
+        self._eye_pos: QPoint | None = None
+        self._history: list[str] = []
+        self._history_idx: int = -1
+        self._reply_anchor_pos: int | None = None
 
         self.setWindowTitle("Zhilly")
         self.setWindowFlags(
@@ -75,6 +117,7 @@ class CyberVisorWidget(QWidget):
         )
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.resize(self._w, self._h)
+        self._build_terminal_ui()
 
         screen = QApplication.primaryScreen().availableGeometry()
         x = screen.right() - self._w - 20
@@ -155,25 +198,38 @@ class CyberVisorWidget(QWidget):
                     self._transfer_label = ""
                 elif cmd.startswith("activity:"):
                     lbl = cmd.split(":", 1)[1].strip()
-                    self._thinking_label = lbl or "DÜŞÜNÜYOR"
+                    self._thinking_label = lbl or tr("DÜŞÜNÜYOR", "THINKING")
                     if self._thinking_since == 0.0:
                         self._thinking_since = time.monotonic()
                 elif cmd == "activity_clear":
-                    self._thinking_label = "DÜŞÜNÜYOR"
+                    self._thinking_label = tr("DÜŞÜNÜYOR", "THINKING")
                     self._thinking_since = 0.0
                 elif cmd.startswith("theme:"):
                     t_name = cmd.split(":", 1)[1].strip().lower()
                     if t_name in THEME_COLORS:
                         self._theme = t_name
                         self._save_theme(t_name)
+                        self._apply_terminal_theme()
+                elif cmd.startswith("quiet_status:"):
+                    try:
+                        msg = json.loads(cmd.split(":", 1)[1])
+                    except Exception:
+                        msg = cmd.split(":", 1)[1]
+                    self._set_terminal_reply(str(msg), new_turn=True)
+                elif cmd.startswith("quiet_reply:"):
+                    try:
+                        msg = json.loads(cmd.split(":", 1)[1])
+                    except Exception:
+                        msg = cmd.split(":", 1)[1]
+                    self._set_terminal_reply(str(msg), new_turn=False)
                 elif cmd in ("standby", "active_listen", "active_thinking", "active_speaking"):
                     if cmd == "active_thinking" and self._state != "active_thinking":
                         self._thinking_since = time.monotonic()
                         if not self._thinking_label:
-                            self._thinking_label = "DÜŞÜNÜYOR"
+                            self._thinking_label = tr("DÜŞÜNÜYOR", "THINKING")
                     elif cmd != "active_thinking":
                         self._thinking_since = 0.0
-                        self._thinking_label = "DÜŞÜNÜYOR"
+                        self._thinking_label = tr("DÜŞÜNÜYOR", "THINKING")
                     self._state = cmd
                     if cmd == "standby":
                         self._emotion = None
@@ -201,15 +257,210 @@ class CyberVisorWidget(QWidget):
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
             if self._moved:
-                try:
-                    POS_FILE.parent.mkdir(parents=True, exist_ok=True)
-                    POS_FILE.write_text(json.dumps({"x": self.x(), "y": self.y()}), encoding="utf-8")
-                except Exception:
-                    pass
-            else:
+                if not self._terminal_mode:
+                    try:
+                        POS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                        POS_FILE.write_text(json.dumps({"x": self.x(), "y": self.y()}), encoding="utf-8")
+                    except Exception:
+                        pass
+            elif not self._terminal_mode:
                 print("CLICK", flush=True)
             self._drag_start = None
             self._win_start = None
+
+    def _build_terminal_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
+
+        self._term_box = QFrame(self)
+        box_layout = QVBoxLayout(self._term_box)
+        box_layout.setContentsMargins(8, 6, 8, 8)
+        box_layout.setSpacing(6)
+
+        header = QHBoxLayout()
+        header.setSpacing(6)
+        self._term_title = QLabel("ZHILLY // QUIET TERMINAL", self._term_box)
+        self._term_title.setFont(QFont("Monospace", 9, QFont.Bold))
+        header.addWidget(self._term_title, 1)
+
+        self._btn_screen = QPushButton(tr("Ekran", "Screen"), self._term_box)
+        self._btn_screen.setToolTip(tr("Ekranı Oku ve Anlat (/ekran)", "Read & Explain Screen (/screen)"))
+        self._btn_screen.setFixedHeight(20)
+        self._btn_screen.clicked.connect(
+            lambda: self._trigger_quick_cmd("QUIET_READ_SCREEN", tr("Ekran okunuyor...", "Reading screen..."))
+        )
+        header.addWidget(self._btn_screen)
+
+        self._btn_listen = QPushButton(tr("Dinle", "Listen"), self._term_box)
+        self._btn_listen.setToolTip(tr("Ekrandakini Dinle ve Anlat (/dinle)", "Listen & Explain Audio (/listen)"))
+        self._btn_listen.setFixedHeight(20)
+        self._btn_listen.clicked.connect(
+            lambda: self._trigger_quick_cmd("QUIET_LISTEN_AUDIO", tr("Sistem sesi dinleniyor...", "Listening to audio..."))
+        )
+        header.addWidget(self._btn_listen)
+
+        self._btn_close = QPushButton("×", self._term_box)
+        self._btn_close.setToolTip(tr("Göz moduna dön (Esc)", "Return to eye mode (Esc)"))
+        self._btn_close.setFixedSize(22, 20)
+        self._btn_close.clicked.connect(self._exit_terminal_mode)
+        header.addWidget(self._btn_close)
+        box_layout.addLayout(header)
+
+        self._term_log = QTextEdit(self._term_box)
+        self._term_log.setReadOnly(True)
+        self._term_log.setFont(QFont("Monospace", 9))
+        self._term_log.setPlaceholderText(
+            tr("Sakin mod sorunuzu aşağıya yazın... (/ekran, /dinle, /temizle)", "Type your quiet mode question below... (/screen, /listen, /clear)")
+        )
+        box_layout.addWidget(self._term_log, 1)
+
+        input_row = QHBoxLayout()
+        input_row.setSpacing(6)
+        self._term_prompt = QLabel(">_", self._term_box)
+        self._term_prompt.setFont(QFont("Monospace", 10, QFont.Bold))
+        input_row.addWidget(self._term_prompt)
+
+        self._term_input = _TerminalInput(self._navigate_history, self._exit_terminal_mode, self._term_box)
+        self._term_input.setFont(QFont("Monospace", 10))
+        self._term_input.setPlaceholderText(tr("Soru yaz ve Enter'a bas...", "Type a question and press Enter..."))
+        self._term_input.returnPressed.connect(self._submit_terminal_input)
+        input_row.addWidget(self._term_input, 1)
+        box_layout.addLayout(input_row)
+
+        layout.addWidget(self._term_box)
+        self._term_box.hide()
+        self._apply_terminal_theme()
+
+    def _apply_terminal_theme(self) -> None:
+        accent = THEME_COLORS.get(self._theme, "#00f0ff")
+        self._term_box.setStyleSheet(
+            f"QFrame {{ background-color: rgba(8, 14, 26, 238); border: 1px solid {accent}; border-radius: 10px; }}"
+        )
+        self._term_title.setStyleSheet(f"color: {accent}; border: none; background: transparent;")
+        self._term_prompt.setStyleSheet(f"color: {accent}; border: none; background: transparent;")
+        btn_css = (
+            f"QPushButton {{ background: rgba(15, 23, 42, 220); color: {accent}; "
+            f"border: 1px solid {accent}; border-radius: 4px; padding: 0 6px; font-size: 10px; font-family: monospace; }}"
+            f"QPushButton:hover {{ background: {accent}; color: #050a14; }}"
+        )
+        self._btn_screen.setStyleSheet(btn_css)
+        self._btn_listen.setStyleSheet(btn_css)
+        self._btn_close.setStyleSheet(
+            f"QPushButton {{ background: rgba(15, 23, 42, 220); color: {accent}; "
+            f"border: 1px solid {accent}; border-radius: 4px; font-size: 13px; font-weight: bold; }}"
+            f"QPushButton:hover {{ background: #ef4444; color: #ffffff; border-color: #ef4444; }}"
+        )
+        self._term_log.setStyleSheet(
+            f"QTextEdit {{ background-color: rgba(5, 10, 20, 210); color: #e2e8f0; "
+            f"border: 1px solid rgba(148, 163, 184, 70); border-radius: 6px; padding: 4px; }}"
+        )
+        self._term_input.setStyleSheet(
+            f"QLineEdit {{ background-color: rgba(5, 10, 20, 225); color: #f8fafc; "
+            f"border: 1px solid {accent}; border-radius: 6px; padding: 4px 8px; }}"
+        )
+
+    def _enter_terminal_mode(self) -> None:
+        if self._terminal_mode:
+            self.activateWindow()
+            self.raise_()
+            self._term_input.setFocus()
+            return
+        self._terminal_mode = True
+        self._eye_pos = self.pos()
+        tw, th = 420, 220
+        screen = QApplication.primaryScreen().availableGeometry()
+        nx = max(screen.left() + 8, min(self.x() - (tw - self._w) // 2, screen.right() - tw - 8))
+        ny = max(screen.top() + 8, min(self.y() - (th - self._h), screen.bottom() - th - 8))
+        self.resize(tw, th)
+        self.move(nx, ny)
+        self._apply_terminal_theme()
+        self._term_box.show()
+        self.activateWindow()
+        self.raise_()
+        self._term_input.setFocus()
+
+    def _exit_terminal_mode(self) -> None:
+        if not self._terminal_mode:
+            return
+        self._terminal_mode = False
+        self._term_box.hide()
+        self.resize(self._w, self._h)
+        if self._eye_pos is not None:
+            self.move(self._eye_pos)
+            self._eye_pos = None
+
+    def _navigate_history(self, step: int) -> None:
+        if not self._history:
+            return
+        if self._history_idx == -1:
+            self._history_idx = len(self._history)
+        nxt = max(0, min(len(self._history), self._history_idx + step))
+        self._history_idx = nxt
+        if nxt >= len(self._history):
+            self._term_input.clear()
+        else:
+            self._term_input.setText(self._history[nxt])
+
+    def _append_log_line(self, prefix: str, text: str, color: str) -> None:
+        cursor = self._term_log.textCursor()
+        cursor.movePosition(QTextCursor.End)
+        if self._term_log.toPlainText():
+            cursor.insertText("\n")
+        safe_prefix = prefix.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        safe_text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        cursor.insertHtml(f'<span style="color:{color};font-weight:bold;">{safe_prefix}</span> {safe_text}')
+        self._term_log.setTextCursor(cursor)
+        self._term_log.ensureCursorVisible()
+
+    def _set_terminal_reply(self, text: str, new_turn: bool = False) -> None:
+        accent = THEME_COLORS.get(self._theme, "#00f0ff")
+        cursor = self._term_log.textCursor()
+        if new_turn or self._reply_anchor_pos is None:
+            cursor.movePosition(QTextCursor.End)
+            if self._term_log.toPlainText():
+                cursor.insertText("\n")
+            self._reply_anchor_pos = cursor.position()
+        else:
+            cursor.setPosition(self._reply_anchor_pos)
+            cursor.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            cursor.removeSelectedText()
+        safe_text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        cursor.insertHtml(f'<span style="color:{accent};font-weight:bold;">zhilly &gt;</span> {safe_text}')
+        self._term_log.setTextCursor(cursor)
+        self._term_log.ensureCursorVisible()
+
+    def _trigger_quick_cmd(self, cmd: str, label: str) -> None:
+        self._reply_anchor_pos = None
+        self._append_log_line("sen >", f"[{label}]", "#94a3b8")
+        print(cmd, flush=True)
+        self._term_input.setFocus()
+
+    def _submit_terminal_input(self) -> None:
+        text = self._term_input.text().strip()
+        if not text:
+            return
+        self._term_input.clear()
+        self._history.append(text)
+        self._history_idx = -1
+        low = text.lower()
+        if low in ("/kapat", "/exit", "/quit"):
+            self._exit_terminal_mode()
+            return
+        if low in ("/temizle", "/clear"):
+            self._term_log.clear()
+            self._reply_anchor_pos = None
+            return
+        if low in ("/ekran", "/screen"):
+            self._trigger_quick_cmd("QUIET_READ_SCREEN", tr("Ekranı Oku", "Read Screen"))
+            return
+        if low in ("/dinle", "/listen"):
+            self._trigger_quick_cmd("QUIET_LISTEN_AUDIO", tr("Sesi Dinle", "Listen Audio"))
+            return
+        self._reply_anchor_pos = None
+        self._append_log_line(tr("sen >", "you >"), text, "#94a3b8")
+        print(f"QUIET_ASK:{text}", flush=True)
+        self._term_input.setFocus()
 
     def _show_menu(self, pos: QPoint) -> None:
         menu = QMenu(self)
@@ -217,33 +468,37 @@ class CyberVisorWidget(QWidget):
             "QMenu { background-color: #0b1220; color: #e2e8f0; border: 1px solid #00f0ff; }"
             "QMenu::item:selected { background-color: #0e7490; }"
         )
-        act_toggle = menu.addAction("Dinle / Uyut")
-        lbl_idle = "Boşta Sesler: Açık" if self._idle_sound_on else "Boşta Sesler: Kapalı"
+        act_toggle = menu.addAction(tr("Dinle / Uyut", "Listen / Sleep"))
+        lbl_idle = (
+            tr("Boşta Sesler: Açık", "Idle Sounds: On")
+            if self._idle_sound_on
+            else tr("Boşta Sesler: Kapalı", "Idle Sounds: Off")
+        )
         act_idle = menu.addAction(lbl_idle)
-        act_term = menu.addAction("Terminali Gizle / Göster")
-        act_hide = menu.addAction("Gözleri Gizle")
-        theme_menu = menu.addMenu("Tema")
+        act_term = menu.addAction(tr("Terminali Gizle / Göster", "Hide / Show Terminal"))
+        act_hide = menu.addAction(tr("Gözleri Gizle", "Hide Eyes"))
+        theme_menu = menu.addMenu(tr("Tema", "Theme"))
         theme_actions = {}
         for key, title in VISOR_THEMES:
             act = theme_menu.addAction(title)
             act.setCheckable(True)
             act.setChecked(self._theme == key)
             theme_actions[act] = key
-        mesh_menu = menu.addMenu("Zhilly Mesh (Ağ)")
-        act_mesh_scan = mesh_menu.addAction("Ağdaki Cihazları Tara")
-        act_mesh_name = mesh_menu.addAction("Cihaz Adını Değiştir...")
-        act_mesh_wake = mesh_menu.addAction("Uyandırma Kelimesini Değiştir...")
-        act_mesh_key = mesh_menu.addAction("Ağ Anahtarını Ayarla...")
-        act_mesh_vis = mesh_menu.addAction("Ağda Görünürlüğü Aç / Kapat")
-        quiet_menu = menu.addMenu("Sakin Mod (Sessiz HUD)")
-        act_quiet_toggle = quiet_menu.addAction("Sakin Modu Aç / Kapat")
-        act_quiet_read = quiet_menu.addAction("Ekranı Oku ve Anlat")
-        act_quiet_listen = quiet_menu.addAction("Ekrandakini Dinle ve Anlat")
-        act_quiet_ask = quiet_menu.addAction("Sakin Modda Soru Sor...")
-        act_settings = menu.addAction("Ayarlar & Durum...")
-        act_update = menu.addAction("Güncelle")
+        mesh_menu = menu.addMenu(tr("Zhilly Mesh (Ağ)", "Zhilly Mesh (Network)"))
+        act_mesh_scan = mesh_menu.addAction(tr("Ağdaki Cihazları Tara", "Scan Network Devices"))
+        act_mesh_name = mesh_menu.addAction(tr("Cihaz Adını Değiştir...", "Rename Device..."))
+        act_mesh_wake = mesh_menu.addAction(tr("Uyandırma Kelimesini Değiştir...", "Change Wake Word..."))
+        act_mesh_key = mesh_menu.addAction(tr("Ağ Anahtarını Ayarla...", "Set Network Key..."))
+        act_mesh_vis = mesh_menu.addAction(tr("Ağda Görünürlüğü Aç / Kapat", "Toggle Network Visibility"))
+        quiet_menu = menu.addMenu(tr("Sakin Mod (Sessiz HUD)", "Quiet Mode (Silent HUD)"))
+        act_quiet_toggle = quiet_menu.addAction(tr("Sakin Modu Aç / Kapat", "Toggle Quiet Mode"))
+        act_quiet_read = quiet_menu.addAction(tr("Ekranı Oku ve Anlat", "Read & Explain Screen"))
+        act_quiet_listen = quiet_menu.addAction(tr("Ekrandakini Dinle ve Anlat", "Listen & Explain Audio"))
+        act_quiet_ask = quiet_menu.addAction(tr("Sakin Modda Soru Sor...", "Ask in Quiet Mode..."))
+        act_settings = menu.addAction(tr("Ayarlar & Durum...", "Settings & Status..."))
+        act_update = menu.addAction(tr("Güncelle", "Update"))
         menu.addSeparator()
-        act_quit = menu.addAction("Çıkış")
+        act_quit = menu.addAction(tr("Çıkış", "Quit"))
         chosen = menu.exec_(pos)
         if chosen == act_toggle:
             print("CLICK", flush=True)
@@ -260,6 +515,7 @@ class CyberVisorWidget(QWidget):
             if t_key in THEME_COLORS:
                 self._theme = t_key
                 self._save_theme(t_key)
+                self._apply_terminal_theme()
             print(f"THEME_SET:{t_key}", flush=True)
         elif chosen == act_mesh_scan:
             print("MESH_SCAN", flush=True)
@@ -293,9 +549,7 @@ class CyberVisorWidget(QWidget):
         elif chosen == act_quiet_listen:
             print("QUIET_LISTEN_AUDIO", flush=True)
         elif chosen == act_quiet_ask:
-            val, ok = QInputDialog.getText(self, "Zhilly Sakin Mod", "Sessizce sormak istediğin soru:")
-            if ok and val.strip():
-                print(f"QUIET_ASK:{val.strip()}", flush=True)
+            self._enter_terminal_mode()
         elif chosen == act_settings:
             print("OPEN_SETTINGS", flush=True)
         elif chosen == act_update:
@@ -304,6 +558,8 @@ class CyberVisorWidget(QWidget):
             print("QUIT", flush=True)
 
     def paintEvent(self, _event) -> None:
+        if self._terminal_mode:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         t = time.monotonic()

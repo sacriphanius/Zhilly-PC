@@ -4,6 +4,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+_SRC_DIR = str(Path(__file__).resolve().parents[1])
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from i18n import get_lang, set_lang, tr
+
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -34,7 +40,7 @@ def _get_cmd_out(cmd: list[str]) -> str:
 class SettingsDialog(QDialog):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("Zhilly PC — Ayarlar & Durum")
+        self.setWindowTitle(tr("Zhilly PC — Ayarlar & Durum", "Zhilly PC — Settings & Status"))
         self.setMinimumWidth(420)
         self.setStyleSheet(
             "QDialog { background-color: #0b1220; color: #e2e8f0; }"
@@ -65,7 +71,7 @@ class SettingsDialog(QDialog):
         self._ed_wake = QLineEdit(", ".join(self._node_data.get("wake_words") or ["zilli"]))
         self._ed_key = QLineEdit(str(self._node_data.get("mesh_key") or "zhilly-mesh"))
         self._ed_key.setEchoMode(QLineEdit.Password)
-        self._chk_vis = QCheckBox("Ağda Görünür")
+        self._chk_vis = QCheckBox(tr("Ağda Görünür", "Visible on Network"))
         self._chk_vis.setChecked(bool(self._node_data.get("visible", True)))
 
         self._cmb_theme = QComboBox()
@@ -73,23 +79,29 @@ class SettingsDialog(QDialog):
         if cur_theme in THEMES:
             self._cmb_theme.setCurrentText(cur_theme)
 
+        self._cmb_lang = QComboBox()
+        self._cmb_lang.addItem("Türkçe (TR)", "tr")
+        self._cmb_lang.addItem("English (EN)", "en")
+        self._cmb_lang.setCurrentIndex(1 if get_lang() == "en" else 0)
+
         sink = _get_cmd_out(["pactl", "get-default-sink"]) if shutil.which("pactl") else "pw-cat"
         src = _get_cmd_out(["pactl", "get-default-source"]) if shutil.which("pactl") else "pw-cat"
 
         form.addRow("Mesh Node ID:", self._lbl_id)
-        form.addRow("Cihaz Adı:", self._ed_name)
-        form.addRow("Uyandırma Kelimesi:", self._ed_wake)
-        form.addRow("Mesh Anahtarı:", self._ed_key)
-        form.addRow("Görünürlük:", self._chk_vis)
-        form.addRow("Göz Teması:", self._cmb_theme)
-        form.addRow("Hoparlör (Sink):", QLabel(sink[:48]))
-        form.addRow("Mikrofon (Source):", QLabel(src[:48]))
+        form.addRow(tr("Cihaz Adı:", "Device Name:"), self._ed_name)
+        form.addRow(tr("Uyandırma Kelimesi:", "Wake Word:"), self._ed_wake)
+        form.addRow(tr("Mesh Anahtarı:", "Mesh Key:"), self._ed_key)
+        form.addRow(tr("Görünürlük:", "Visibility:"), self._chk_vis)
+        form.addRow(tr("Göz Teması:", "Eye Theme:"), self._cmb_theme)
+        form.addRow(tr("Dil / Language:", "Language / Dil:"), self._cmb_lang)
+        form.addRow(tr("Hoparlör (Sink):", "Speaker (Sink):"), QLabel(sink[:48]))
+        form.addRow(tr("Mikrofon (Source):", "Microphone (Source):"), QLabel(src[:48]))
         layout.addLayout(form)
 
         btn_row = QHBoxLayout()
-        btn_doc = QPushButton("Sistem Tanı")
-        btn_upd = QPushButton("Güncelle")
-        btn_save = QPushButton("Kaydet")
+        btn_doc = QPushButton(tr("Sistem Tanı", "System Doctor"))
+        btn_upd = QPushButton(tr("Güncelle", "Update"))
+        btn_save = QPushButton(tr("Kaydet", "Save"))
         btn_doc.clicked.connect(self._run_doctor)
         btn_upd.clicked.connect(self._run_update)
         btn_save.clicked.connect(self._save)
@@ -124,6 +136,7 @@ class SettingsDialog(QDialog):
         NODE_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         NODE_CONFIG_PATH.write_text(json.dumps(self._node_data, indent=2, ensure_ascii=False), encoding="utf-8")
 
+        set_lang(self._cmb_lang.currentData())
         print(f"SETTINGS_SAVED:{theme}", flush=True)
         self.accept()
 

@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+from i18n import get_lang
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3"
@@ -12,6 +14,8 @@ EN_VOSK_MODEL = Path.home() / ".cache" / "vosk" / "vosk-model-small-en-us-0.15"
 
 
 def _resolve_vosk_model(model_path: Path) -> Path:
+    if get_lang() == "en" and EN_VOSK_MODEL.exists():
+        return EN_VOSK_MODEL
     if model_path.exists():
         return model_path
     if EN_VOSK_MODEL.exists():
@@ -22,6 +26,7 @@ def _resolve_vosk_model(model_path: Path) -> Path:
 DEFAULT_WAKE_TOKENS = {
     "zilli", "zili", "zil", "zilin", "zeli", "zelli", "şili", "şilli",
     "sili", "silli", "cili", "jili", "cilli", "zilla", "zile",
+    "zhilly", "zilly", "chili", "silly",
 }
 
 

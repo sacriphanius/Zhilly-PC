@@ -154,6 +154,12 @@ class EyesProcess:
         self._idle_sound_enabled = enabled
         self._send_cmd("idle_sound:on" if enabled else "idle_sound:off")
 
+    def send_quiet_status(self, text: str) -> None:
+        self._send_cmd(f"quiet_status:{json.dumps(text, ensure_ascii=False)}")
+
+    def send_quiet_reply(self, text: str) -> None:
+        self._send_cmd(f"quiet_reply:{json.dumps(text, ensure_ascii=False)}")
+
     async def set_theme(self, theme: str, from_ui: bool = False) -> bool:
         t_key = theme.strip().lower()
         if t_key not in VALID_THEMES:

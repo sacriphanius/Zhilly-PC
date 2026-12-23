@@ -13,6 +13,7 @@ import websockets
 from audio.opus_codec import OpusCodec
 from audio.pipewire_io import PipeWireAudio
 from audio.wake_word import WakeWordDetector, compute_rms
+from i18n import tr
 from identity import DeviceIdentity
 from mcp.desktop_tools import register_desktop_tools
 from mcp.game_tools import register_game_tools
@@ -366,6 +367,7 @@ async def run_voice_session(
                                     if not (is_hallucination and live_translate_task.get("task") is not None and not live_translate_task["task"].done()):
                                         quiet_state["text"] = f"{quiet_state['text']} {text}".strip()
                                         await quiet_hud.show_text(quiet_state["text"])
+                                        eyes.send_quiet_reply(quiet_state["text"])
                                 if "enter_sleep" in text.lower():
                                     sm.request_sleep_after_tts()
                     elif msg_type == "alert":
@@ -652,7 +654,8 @@ async def run_voice_session(
     async def _dispatch_quiet_prompt(prompt: str) -> None:
         quiet_state["enabled"] = True
         quiet_state["text"] = ""
-        await quiet_hud.show_text("Sakin Mod: İşleniyor...")
+        await quiet_hud.show_text(tr("Sakin Mod: İşleniyor...", "Quiet Mode: Processing..."))
+        eyes.send_quiet_status(tr("İşleniyor...", "Processing..."))
         ws_live = active_conn["ws"]
         sid_live = active_conn["session_id"]
         if ws_live is not None and sid_live:
@@ -675,16 +678,27 @@ async def run_voice_session(
             quiet_state["enabled"] = not quiet_state["enabled"]
             if quiet_state["enabled"]:
                 await audio.flush_playback()
-                await quiet_hud.show_text("Sakin Mod aktif — yanıtlar burada sessizce gösterilir.")
+                await quiet_hud.show_text(
+                    tr(
+                        "Sakin Mod aktif — yanıtlar burada sessizce gösterilir.",
+                        "Quiet Mode active — replies appear here silently.",
+                    )
+                )
             else:
                 quiet_hud.hide()
         elif cmd == "QUIET_READ_SCREEN":
             await _dispatch_quiet_prompt(
-                "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle."
+                tr(
+                    "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle.",
+                    "Quiet mode active: use read_screen or capture_screen to read the screen and briefly summarize what is on it.",
+                )
             )
         elif cmd == "QUIET_LISTEN_AUDIO":
             await _dispatch_quiet_prompt(
-                "Sakin moddayız: listen_system_audio ile bilgisayar sesini dinle ve ne konuşulduğunu veya hangi şarkı olduğunu kısaca anlat."
+                tr(
+                    "Sakin moddayız: listen_system_audio ile bilgisayar sesini dinle ve ne konuşulduğunu veya hangi şarkı olduğunu kısaca anlat.",
+                    "Quiet mode active: use listen_system_audio to listen to system audio and briefly explain what is being said or what song is playing.",
+                )
             )
         elif cmd.startswith("QUIET_ASK:"):
             q = cmd.split(":", 1)[1].strip()

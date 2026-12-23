@@ -7,6 +7,12 @@ import threading
 import tkinter as tk
 from pathlib import Path
 
+_SRC_DIR = str(Path(__file__).resolve().parents[1])
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from i18n import tr
+
 from PIL import Image
 
 POS_FILE = Path.home() / ".config" / "xiaozhi-cardputer" / "eyes_pos.json"
@@ -134,15 +140,15 @@ def main() -> None:
     label.bind("<ButtonRelease-1>", on_release)
 
     menu = tk.Menu(root, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
-    menu.add_command(label="Dinle / Uyut", command=lambda: print("CLICK", flush=True))
-    menu.add_command(label="Boşta Sesleri Aç/Kapat", command=lambda: print("TOGGLE_IDLE_SOUND", flush=True))
-    menu.add_command(label="Terminali Gizle / Göster", command=lambda: print("TOGGLE_TERMINAL", flush=True))
+    menu.add_command(label=tr("Dinle / Uyut", "Listen / Sleep"), command=lambda: print("CLICK", flush=True))
+    menu.add_command(label=tr("Boşta Sesleri Aç/Kapat", "Toggle Idle Sounds"), command=lambda: print("TOGGLE_IDLE_SOUND", flush=True))
+    menu.add_command(label=tr("Terminali Gizle / Göster", "Hide / Show Terminal"), command=lambda: print("TOGGLE_TERMINAL", flush=True))
 
     def hide_eyes() -> None:
         print("HIDE", flush=True)
         root.destroy()
 
-    menu.add_command(label="Gözleri Gizle", command=hide_eyes)
+    menu.add_command(label=tr("Gözleri Gizle", "Hide Eyes"), command=hide_eyes)
     theme_menu = tk.Menu(menu, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
     for t_key, t_lbl in (
         ("cyber", "Cyber Visor"),
@@ -154,15 +160,15 @@ def main() -> None:
         ("classic", "Classic Sprite"),
     ):
         theme_menu.add_command(label=t_lbl, command=lambda k=t_key: print(f"THEME_SET:{k}", flush=True))
-    menu.add_cascade(label="Tema", menu=theme_menu)
+    menu.add_cascade(label=tr("Tema", "Theme"), menu=theme_menu)
     quiet_menu = tk.Menu(menu, tearoff=0, bg="#111827", fg="#e5e7eb", activebackground="#2563eb")
-    quiet_menu.add_command(label="Sakin Modu Aç / Kapat", command=lambda: print("QUIET_TOGGLE", flush=True))
-    quiet_menu.add_command(label="Ekranı Oku ve Anlat", command=lambda: print("QUIET_READ_SCREEN", flush=True))
-    quiet_menu.add_command(label="Ekrandakini Dinle ve Anlat", command=lambda: print("QUIET_LISTEN_AUDIO", flush=True))
-    menu.add_cascade(label="Sakin Mod (Sessiz HUD)", menu=quiet_menu)
-    menu.add_command(label="Güncelle", command=lambda: print("UPDATE_APP", flush=True))
+    quiet_menu.add_command(label=tr("Sakin Modu Aç / Kapat", "Toggle Quiet Mode"), command=lambda: print("QUIET_TOGGLE", flush=True))
+    quiet_menu.add_command(label=tr("Ekranı Oku ve Anlat", "Read & Explain Screen"), command=lambda: print("QUIET_READ_SCREEN", flush=True))
+    quiet_menu.add_command(label=tr("Ekrandakini Dinle ve Anlat", "Listen & Explain Audio"), command=lambda: print("QUIET_LISTEN_AUDIO", flush=True))
+    menu.add_cascade(label=tr("Sakin Mod (Sessiz HUD)", "Quiet Mode (Silent HUD)"), menu=quiet_menu)
+    menu.add_command(label=tr("Güncelle", "Update"), command=lambda: print("UPDATE_APP", flush=True))
     menu.add_separator()
-    menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
+    menu.add_command(label=tr("Çıkış", "Quit"), command=lambda: print("QUIT", flush=True))
 
     def on_right_click(event: tk.Event) -> str:
         menu.tk_popup(event.x_root, event.y_root)
