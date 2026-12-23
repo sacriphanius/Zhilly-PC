@@ -172,7 +172,8 @@ async def run_voice_session(
             await enter_queue.put(1)
 
     idle_sound_state = {"enabled": idle_sound}
-    quiet_state = {"enabled": False, "text": "", "pending_prompt": ""}
+    quiet_state = {"enabled": False, "text": "", "pending_prompt": "", "terminal_open": False}
+    default_silence_timeout = sm.silence_timeout_seconds
     active_conn: dict[str, Any] = {"ws": None, "session_id": ""}
     tts_done_event = asyncio.Event()
 
@@ -298,19 +299,22 @@ async def run_voice_session(
                             was_standby["v"] = False
                     live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
                     if sm.state == BridgeState.ACTIVE_LISTEN and not live_on:
-                        if compute_rms(pcm) > 350.0:
-                            sm.touch()
-                        opus_pkt = codec.encode(pcm)
-                        await ws.send(opus_pkt)
-                        if sm.check_silence_timeout():
-                            await _send_json(
-                                ws,
-                                {
-                                    "session_id": session_id,
-                                    "type": "listen",
-                                    "state": "stop",
-                                },
-                            )
+                        if quiet_state["terminal_open"]:
+                            sm.check_silence_timeout()
+                        else:
+                            if compute_rms(pcm) > 350.0:
+                                sm.touch()
+                            opus_pkt = codec.encode(pcm)
+                            await ws.send(opus_pkt)
+                            if sm.check_silence_timeout():
+                                await _send_json(
+                                    ws,
+                                    {
+                                        "session_id": session_id,
+                                        "type": "listen",
+                                        "state": "stop",
+                                    },
+                                )
 
             async def _recv_loop() -> None:
                 async for msg in ws:
@@ -337,7 +341,7 @@ async def run_voice_session(
                             new_state = sm.on_tts_stop()
                             tts_done_event.set()
                             live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
-                            if new_state == BridgeState.ACTIVE_LISTEN and not live_on:
+                            if new_state == BridgeState.ACTIVE_LISTEN and not live_on and not quiet_state["terminal_open"]:
                                 await _send_json(
                                     ws,
                                     {
@@ -661,6 +665,9 @@ async def run_voice_session(
     async def _dispatch_quiet_prompt(prompt: str) -> None:
         quiet_state["enabled"] = True
         quiet_state["text"] = ""
+        sm.touch()
+        if quiet_state["terminal_open"]:
+            sm.silence_timeout_seconds = 180.0
         await quiet_hud.show_text(tr("Sakin Mod: İşleniyor...", "Quiet Mode: Processing..."))
         eyes.send_quiet_status(tr("İşleniyor...", "Processing..."))
         ws_live = active_conn["ws"]
@@ -714,7 +721,15 @@ async def run_voice_session(
         asyncio.create_task(_quiet_watchdog())
 
     async def _on_quiet_action(cmd: str) -> None:
-        if cmd == "QUIET_TOGGLE":
+        if cmd == "QUIET_TERMINAL_OPEN":
+            quiet_state["terminal_open"] = True
+            sm.silence_timeout_seconds = 180.0
+            sm.touch()
+        elif cmd == "QUIET_TERMINAL_CLOSE":
+            quiet_state["terminal_open"] = False
+            sm.silence_timeout_seconds = default_silence_timeout
+            sm.touch()
+        elif cmd == "QUIET_TOGGLE":
             quiet_state["enabled"] = not quiet_state["enabled"]
             if quiet_state["enabled"]:
                 await audio.flush_playback()

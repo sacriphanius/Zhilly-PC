@@ -379,6 +379,7 @@ class CyberVisorWidget(QWidget):
         self.activateWindow()
         self.raise_()
         self._term_input.setFocus()
+        print("QUIET_TERMINAL_OPEN", flush=True)
 
     def _exit_terminal_mode(self) -> None:
         if not self._terminal_mode:
@@ -389,6 +390,7 @@ class CyberVisorWidget(QWidget):
         if self._eye_pos is not None:
             self.move(self._eye_pos)
             self._eye_pos = None
+        print("QUIET_TERMINAL_CLOSE", flush=True)
 
     def _navigate_history(self, step: int) -> None:
         if not self._history:
