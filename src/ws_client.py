@@ -401,13 +401,16 @@ async def run_voice_session(
                         if text:
                             print(f"Siz: {text}", flush=True)
                             lowered = text.lower()
-                            if any(k in lowered for k in ("görüşürüz", "uykuya geç", "hoşça kal")):
+                            if any(
+                                k in lowered
+                                for k in ("görüşürüz", "uykuya geç", "hoşça kal", "goodbye", "bye bye", "go to sleep")
+                            ):
                                 sm.request_sleep_after_tts()
 
                                 async def _sleep_fallback() -> None:
-                                    await asyncio.sleep(5.0)
+                                    await asyncio.sleep(1.2)
                                     if sm.sleep_after_tts and sm.state != BridgeState.ACTIVE_SPEAKING:
-                                        sm.enter_standby("veda sonrası zaman aşımı")
+                                        sm.enter_standby("veda sonrası")
                                         try:
                                             await asyncio.wait_for(ws.close(), timeout=1.0)
                                         except Exception:
