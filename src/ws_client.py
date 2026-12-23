@@ -172,8 +172,18 @@ async def run_voice_session(
             await enter_queue.put(1)
 
     idle_sound_state = {"enabled": idle_sound}
-    quiet_state = {"enabled": False, "text": "", "pending_prompt": "", "terminal_open": False}
+    quiet_state = {"enabled": False, "text": "", "pending_prompt": "", "pending_text": "", "terminal_open": False}
     default_silence_timeout = sm.silence_timeout_seconds
+
+    def _get_quiet_question_tool() -> str:
+        return quiet_state["pending_text"] or tr("Bekleyen soru yok.", "No pending question.")
+
+    mcp_registry.register(
+        "get_quiet_question",
+        "Kullanıcının Sakin Mod terminaline yazdığı tam soruyu döndürür. Kullanıcı 'sorumu oku' dediğinde hemen bu aracı çağır ve dönen soruyu yanıtla. / Returns the user's full question typed in Quiet Mode terminal.",
+        {"type": "object", "properties": {}},
+        _get_quiet_question_tool,
+    )
     active_conn: dict[str, Any] = {"ws": None, "session_id": ""}
     tts_done_event = asyncio.Event()
 
@@ -668,6 +678,12 @@ async def run_voice_session(
         sm.touch()
         if quiet_state["terminal_open"]:
             sm.silence_timeout_seconds = 180.0
+        wire_prompt = prompt
+        if len(prompt) > 20:
+            quiet_state["pending_text"] = prompt
+            wire_prompt = tr("sorumu oku", "read my question")
+        else:
+            quiet_state["pending_text"] = ""
         await quiet_hud.show_text(tr("Sakin Mod: İşleniyor...", "Quiet Mode: Processing..."))
         eyes.send_quiet_status(tr("İşleniyor...", "Processing..."))
         ws_live = active_conn["ws"]
@@ -700,11 +716,11 @@ async def run_voice_session(
                     "session_id": sid_live,
                     "type": "listen",
                     "state": "detect",
-                    "text": prompt,
+                    "text": wire_prompt,
                 },
             )
         else:
-            quiet_state["pending_prompt"] = prompt
+            quiet_state["pending_prompt"] = wire_prompt
             await enter_queue.put(1)
 
         async def _quiet_watchdog() -> None:
@@ -742,19 +758,9 @@ async def run_voice_session(
             else:
                 quiet_hud.hide()
         elif cmd == "QUIET_READ_SCREEN":
-            await _dispatch_quiet_prompt(
-                tr(
-                    "Sakin moddayız: read_screen veya capture_screen ile ekranı oku ve ekranda ne olduğunu kısaca özetle.",
-                    "Quiet mode active: use read_screen or capture_screen to read the screen and briefly summarize what is on it.",
-                )
-            )
+            await _dispatch_quiet_prompt(tr("ekranı oku", "read screen"))
         elif cmd == "QUIET_LISTEN_AUDIO":
-            await _dispatch_quiet_prompt(
-                tr(
-                    "Sakin moddayız: listen_system_audio ile bilgisayar sesini dinle ve ne konuşulduğunu veya hangi şarkı olduğunu kısaca anlat.",
-                    "Quiet mode active: use listen_system_audio to listen to system audio and briefly explain what is being said or what song is playing.",
-                )
-            )
+            await _dispatch_quiet_prompt(tr("sesi dinle", "listen audio"))
         elif cmd.startswith("QUIET_ASK:"):
             q = cmd.split(":", 1)[1].strip()
             if q:
