@@ -155,6 +155,7 @@ zilli-service start|stop|status|enable  # Optional systemd --user background ser
   - *"Find PDF files containing 'invoice' and summarize them"* (`find_docs`, `read_document`)
   - *"List Bluetooth devices and connect my headphones"* (`bluetooth_ops`)
   - *"Check git status and recent commits"* (`git_ops`)
+  - *"Check for Zhilly updates / Update Zhilly to the latest version"* (`app_update`, or **Right-Click -> Güncelle**)
   - *"Go to sleep / Enter standby"* (`enter_sleep`)
 
 - **Desktop, Windows, Media & Ambient Audio:**
@@ -369,6 +370,7 @@ zilli-service start|stop|status|enable  # İsteğe bağlı systemd --user arka p
   - *"İçinde 'fatura' geçen PDF dosyalarını bul ve özetle"* (`find_docs`, `read_document`)
   - *"Bluetooth cihazlarını listele ve kulaklığıma bağlan"* (`bluetooth_ops`)
   - *"Git durumunu ve son commit'leri kontrol et"* (`git_ops`)
+  - *"Güncelleme var mı kontrol et / Zhilly'yi son sürüme güncelle"* (`app_update`, veya **Sağ Tık -> Güncelle**)
   - *"Beklemeye geç / Uyku moduna al"* (`enter_sleep`)
 
 - **Masaüstü, Pencereler, Medya ve Ortam Sesleri:**

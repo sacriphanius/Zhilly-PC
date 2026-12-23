@@ -160,6 +160,7 @@ def main() -> None:
     quiet_menu.add_command(label="Ekranı Oku ve Anlat", command=lambda: print("QUIET_READ_SCREEN", flush=True))
     quiet_menu.add_command(label="Ekrandakini Dinle ve Anlat", command=lambda: print("QUIET_LISTEN_AUDIO", flush=True))
     menu.add_cascade(label="Sakin Mod (Sessiz HUD)", menu=quiet_menu)
+    menu.add_command(label="Güncelle", command=lambda: print("UPDATE_APP", flush=True))
     menu.add_separator()
     menu.add_command(label="Çıkış", command=lambda: print("QUIT", flush=True))
 

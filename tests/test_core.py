@@ -424,6 +424,23 @@ class TestCore(unittest.TestCase):
             self.assertIn("kaydedildi", txt)
             self.assertTrue((fake_home / "Desktop" / "test_ekran.png").is_file())
 
+    def test_updater_check_for_updates(self):
+        from unittest.mock import AsyncMock, patch
+        import updater
+
+        async def fake_git(*args, **kwargs):
+            if args[0] == "fetch":
+                return 0, ""
+            if args[0] == "rev-list":
+                return 0, "3"
+            return 0, ""
+
+        with patch("updater._run_git", new=AsyncMock(side_effect=fake_git)):
+            info = asyncio.run(updater.check_for_updates())
+        self.assertTrue(info["ok"])
+        self.assertTrue(info["has_update"])
+        self.assertEqual(info["behind"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

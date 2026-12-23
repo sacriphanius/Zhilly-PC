@@ -241,6 +241,7 @@ class CyberVisorWidget(QWidget):
         act_quiet_listen = quiet_menu.addAction("Ekrandakini Dinle ve Anlat")
         act_quiet_ask = quiet_menu.addAction("Sakin Modda Soru Sor...")
         act_settings = menu.addAction("Ayarlar & Durum...")
+        act_update = menu.addAction("Güncelle")
         menu.addSeparator()
         act_quit = menu.addAction("Çıkış")
         chosen = menu.exec_(pos)
@@ -297,6 +298,8 @@ class CyberVisorWidget(QWidget):
                 print(f"QUIET_ASK:{val.strip()}", flush=True)
         elif chosen == act_settings:
             print("OPEN_SETTINGS", flush=True)
+        elif chosen == act_update:
+            print("UPDATE_APP", flush=True)
         elif chosen == act_quit:
             print("QUIT", flush=True)
 

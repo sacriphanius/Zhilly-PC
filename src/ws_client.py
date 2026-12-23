@@ -33,6 +33,7 @@ from security.guard import SecurityGuard
 from security.usb_guard import watch_usb_devices
 from state_machine import BridgeState, StateMachine
 from ui.eyes_client import EyesProcess, QuietHudProcess
+from updater import apply_update, check_for_updates
 
 logger = logging.getLogger(__name__)
 
@@ -715,6 +716,36 @@ async def run_voice_session(
             if new_theme:
                 await eyes.set_theme(new_theme)
 
+    async def _on_update_app() -> None:
+        await mesh._notify("Zhilly Güncelleme", "GitHub kontrol ediliyor...")
+        info = await check_for_updates()
+        if not info.get("ok"):
+            await mesh._notify("Zhilly Güncelleme", f"Kontrol başarısız: {info.get('error', '')}")
+            return
+        if not info.get("has_update"):
+            tag = info.get("latest_tag") or "main"
+            await mesh._notify("Zhilly Güncelleme", f"Zaten en güncel sürümdesiniz ({tag}).")
+            return
+        res = await apply_update()
+        if res.get("ok"):
+            msg = "Güncelleme indirildi! Değişiklikler için Zhilly'yi yeniden başlatın."
+            print(f"\n[Zhilly Güncelleme] {msg}\n", flush=True)
+            await mesh._notify("Zhilly Güncelleme", msg)
+        else:
+            await mesh._notify("Zhilly Güncelleme", f"Hata: {res.get('output', '')[:120]}")
+
+    async def _startup_update_check() -> None:
+        try:
+            await asyncio.sleep(2.0)
+            info = await check_for_updates()
+            if info.get("ok") and info.get("has_update"):
+                tag = f" ({info['latest_tag']})" if info.get("latest_tag") else ""
+                msg = f"Yeni Zhilly PC sürümü mevcut{tag} ({info['behind']} güncelleme). Sağ Tık -> Güncelle ile yükleyebilirsiniz."
+                print(f"\n[GÜNCELLEME MEVCUT] {msg}\n", flush=True)
+                await mesh._notify("Zhilly Güncelleme Mevcut", msg)
+        except Exception:
+            pass
+
     eyes = EyesProcess(
         _on_eyes_click,
         _on_eyes_quit,
@@ -723,6 +754,7 @@ async def run_voice_session(
         on_mesh_action=_on_mesh_action,
         on_quiet_action=_on_quiet_action,
         on_open_settings=_on_open_settings,
+        on_update_app=_on_update_app,
         on_theme_changed=quiet_hud.set_theme,
         theme=eye_theme,
     )
@@ -769,6 +801,34 @@ async def run_voice_session(
             "required": ["theme"],
         },
         _mcp_set_eye_theme,
+    )
+
+    async def _mcp_app_update(action: str = "check") -> str:
+        act = action.strip().lower()
+        if act == "apply":
+            res = await apply_update()
+            if res.get("ok"):
+                return f"Zhilly PC güncellendi ({res.get('output', '')}). Değişikliklerin aktif olması için yeniden başlatabilirsiniz."
+            return f"Güncelleme başarısız: {res.get('output', '')}"
+        info = await check_for_updates()
+        if not info.get("ok"):
+            return f"Güncelleme kontrol edilemedi: {info.get('error', '')}"
+        if info.get("has_update"):
+            tag = f" (Son sürüm: {info['latest_tag']})" if info.get("latest_tag") else ""
+            return f"Yeni güncelleme mevcut! GitHub'da {info['behind']} yeni değişiklik var{tag}. İstersen şimdi güncelleyebilirim."
+        tag = info.get("latest_tag") or "main"
+        return f"Zhilly PC zaten en güncel sürümde ({tag})."
+
+    mcp_registry.register(
+        "app_update",
+        "GitHub reposundan Zhilly PC için yeni güncelleme olup olmadığını kontrol eder (check) veya son sürüme günceller (apply).",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["check", "apply"]},
+            },
+        },
+        _mcp_app_update,
     )
 
     async def _mcp_quiet_mode(action: str = "status", question: str = "") -> str:
@@ -844,6 +904,7 @@ async def run_voice_session(
 
     reader_task = asyncio.create_task(_stdin_reader())
     usb_task = asyncio.create_task(watch_usb_devices(_on_new_usb))
+    update_check_task = asyncio.create_task(_startup_update_check())
     sync_task = None
     await mesh.start()
     try:
@@ -882,6 +943,7 @@ async def run_voice_session(
         await mesh.stop()
         reader_task.cancel()
         usb_task.cancel()
+        update_check_task.cancel()
         if sync_task:
             sync_task.cancel()
         if cleanup_recording is not None:
