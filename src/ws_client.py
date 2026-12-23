@@ -372,6 +372,13 @@ async def run_voice_session(
                                     sm.request_sleep_after_tts()
                     elif msg_type == "alert":
                         tts_done_event.set()
+                        alert_msg = str(data.get("message") or data.get("status") or "Sunucu uyarısı").strip()
+                        logger.warning("Sunucu uyarısı: %s", data)
+                        if sm.state == BridgeState.ACTIVE_THINKING:
+                            sm.state = BridgeState.ACTIVE_LISTEN
+                        if quiet_state["enabled"]:
+                            await quiet_hud.show_text(alert_msg)
+                            eyes.send_quiet_reply(alert_msg)
                     elif msg_type == "llm":
                         if data.get("emotion"):
                             eyes.set_emotion(data["emotion"])
@@ -659,6 +666,26 @@ async def run_voice_session(
         ws_live = active_conn["ws"]
         sid_live = active_conn["session_id"]
         if ws_live is not None and sid_live:
+            if sm.state == BridgeState.ACTIVE_SPEAKING:
+                await audio.flush_playback()
+                await _send_json(
+                    ws_live,
+                    {
+                        "session_id": sid_live,
+                        "type": "abort",
+                        "reason": "quiet_ask",
+                    },
+                )
+            elif sm.state == BridgeState.ACTIVE_LISTEN:
+                await _send_json(
+                    ws_live,
+                    {
+                        "session_id": sid_live,
+                        "type": "listen",
+                        "state": "stop",
+                    },
+                )
+                await asyncio.sleep(0.05)
             sm.on_user_speech_end()
             await _send_json(
                 ws_live,
@@ -672,6 +699,19 @@ async def run_voice_session(
         else:
             quiet_state["pending_prompt"] = prompt
             await enter_queue.put(1)
+
+        async def _quiet_watchdog() -> None:
+            await asyncio.sleep(15.0)
+            if quiet_state["enabled"] and not quiet_state["text"] and sm.state == BridgeState.ACTIVE_THINKING:
+                sm.state = BridgeState.ACTIVE_LISTEN
+                timeout_msg = tr(
+                    "Sunucudan yanıt alınamadı (zaman aşımı). Daha kısa bir soru deneyin.",
+                    "No response from server (timeout). Try a shorter question.",
+                )
+                await quiet_hud.show_text(timeout_msg)
+                eyes.send_quiet_reply(timeout_msg)
+
+        asyncio.create_task(_quiet_watchdog())
 
     async def _on_quiet_action(cmd: str) -> None:
         if cmd == "QUIET_TOGGLE":
