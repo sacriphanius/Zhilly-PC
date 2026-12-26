@@ -26,7 +26,19 @@ from PyQt5.QtWidgets import (
 
 NODE_CONFIG_PATH = Path.home() / ".config" / "zhilly-pc" / "mesh_node.json"
 THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
-THEMES = ["cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"]
+THEMES = ["cyber", "jarvis", "kitt", "matrix", "anime", "netrunner", "hal", "pipboy", "stealth", "classic"]
+THEME_COLORS = {
+    "cyber": "#00f0ff",
+    "jarvis": "#38bdf8",
+    "kitt": "#ff2a2a",
+    "matrix": "#00ff66",
+    "anime": "#ff7eb6",
+    "netrunner": "#ff0055",
+    "hal": "#ff1e1e",
+    "pipboy": "#ffb000",
+    "stealth": "#cbd5e1",
+    "classic": "#00f0ff",
+}
 
 
 def _get_cmd_out(cmd: list[str]) -> str:
@@ -42,11 +54,19 @@ class SettingsDialog(QDialog):
         super().__init__()
         self.setWindowTitle(tr("Zhilly PC — Ayarlar & Durum", "Zhilly PC — Settings & Status"))
         self.setMinimumWidth(420)
+        cur_theme = "cyber"
+        if THEME_FILE.exists():
+            try:
+                cur_theme = str(json.loads(THEME_FILE.read_text(encoding="utf-8")).get("theme") or "cyber")
+            except Exception:
+                pass
+        accent = THEME_COLORS.get(cur_theme, "#00f0ff")
+
         self.setStyleSheet(
-            "QDialog { background-color: #0b1220; color: #e2e8f0; }"
-            "QLineEdit, QComboBox { background-color: #111827; color: #f8fafc; border: 1px solid #0e7490; padding: 4px; border-radius: 4px; }"
-            "QPushButton { background-color: #0e7490; color: #ffffff; padding: 6px 12px; border-radius: 4px; font-weight: bold; }"
-            "QPushButton:hover { background-color: #0891b2; }"
+            f"QDialog {{ background-color: #080e1a; color: #e2e8f0; border: 1px solid {accent}; }}"
+            f"QLineEdit, QComboBox {{ background-color: #0f172a; color: #f8fafc; border: 1px solid {accent}; padding: 5px; border-radius: 5px; }}"
+            f"QPushButton {{ background-color: rgba(15, 23, 42, 230); color: {accent}; border: 1px solid {accent}; padding: 6px 12px; border-radius: 5px; font-weight: bold; }}"
+            f"QPushButton:hover {{ background-color: {accent}; color: #050a14; }}"
         )
 
         self._node_data = {}
@@ -56,14 +76,10 @@ class SettingsDialog(QDialog):
             except Exception:
                 pass
 
-        cur_theme = "cyber"
-        if THEME_FILE.exists():
-            try:
-                cur_theme = str(json.loads(THEME_FILE.read_text(encoding="utf-8")).get("theme") or "cyber")
-            except Exception:
-                pass
-
         layout = QVBoxLayout(self)
+        hdr = QLabel(tr("ZHILLY // AYARLAR & DURUM", "ZHILLY // SETTINGS & STATUS"))
+        hdr.setStyleSheet(f"color: {accent}; font-weight: bold; font-family: monospace; font-size: 12px; padding-bottom: 4px;")
+        layout.addWidget(hdr)
         form = QFormLayout()
 
         self._lbl_id = QLabel(str(self._node_data.get("node_id") or "-"))
@@ -86,6 +102,14 @@ class SettingsDialog(QDialog):
 
         sink = _get_cmd_out(["pactl", "get-default-sink"]) if shutil.which("pactl") else "pw-cat"
         src = _get_cmd_out(["pactl", "get-default-source"]) if shutil.which("pactl") else "pw-cat"
+        vosk_ok = (Path.home() / ".cache" / "vosk" / "vosk-model-small-tr-0.3").exists() or (
+            Path.home() / ".cache" / "vosk" / "vosk-model-small-en-us-0.15"
+        ).exists()
+
+        def _led_lbl(ok: bool, text: str) -> QLabel:
+            dot = '<span style="color:#22c55e;">●</span>' if ok else '<span style="color:#ef4444;">●</span>'
+            lbl = QLabel(f"{dot} {text}")
+            return lbl
 
         form.addRow("Mesh Node ID:", self._lbl_id)
         form.addRow(tr("Cihaz Adı:", "Device Name:"), self._ed_name)
@@ -94,8 +118,9 @@ class SettingsDialog(QDialog):
         form.addRow(tr("Görünürlük:", "Visibility:"), self._chk_vis)
         form.addRow(tr("Göz Teması:", "Eye Theme:"), self._cmb_theme)
         form.addRow(tr("Dil / Language:", "Language / Dil:"), self._cmb_lang)
-        form.addRow(tr("Hoparlör (Sink):", "Speaker (Sink):"), QLabel(sink[:48]))
-        form.addRow(tr("Mikrofon (Source):", "Microphone (Source):"), QLabel(src[:48]))
+        form.addRow(tr("Hoparlör (Sink):", "Speaker (Sink):"), _led_lbl(sink != "-", sink[:44]))
+        form.addRow(tr("Mikrofon (Source):", "Microphone (Source):"), _led_lbl(src != "-", src[:44]))
+        form.addRow("Vosk Wake Model:", _led_lbl(vosk_ok, tr("Hazır", "Ready") if vosk_ok else tr("Eksik", "Missing")))
         layout.addLayout(form)
 
         btn_row = QHBoxLayout()

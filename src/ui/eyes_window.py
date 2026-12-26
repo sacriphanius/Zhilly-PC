@@ -156,6 +156,9 @@ def main() -> None:
         ("kitt", "KITT / Synthwave"),
         ("matrix", "Matrix / Retro CRT"),
         ("anime", "Anime / Kawaii Bot"),
+        ("netrunner", "Netrunner / Glitch"),
+        ("hal", "HAL-9000 / Cyclops"),
+        ("pipboy", "Pip-Boy / Amber CRT"),
         ("stealth", "Stealth / Ghost"),
         ("classic", "Classic Sprite"),
     ):

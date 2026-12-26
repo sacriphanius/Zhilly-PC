@@ -23,6 +23,7 @@ from mcp.lan_security_tools import register_lan_security_tools
 from mcp.memory_tools import register_memory_tools
 from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
+from mcp.ops_tools import register_ops_tools
 from mcp.registry import McpRegistry
 from mcp.security_tools import register_security_tools
 from mcp.system_tools import register_system_tools
@@ -383,7 +384,13 @@ async def run_voice_session(
                                         await quiet_hud.show_text(quiet_state["text"])
                                         eyes.send_quiet_reply(quiet_state["text"])
                                 if "enter_sleep" in text.lower():
-                                    sm.request_sleep_after_tts()
+                                    await audio.flush_playback()
+                                    sm.enter_standby("enter_sleep")
+                                    try:
+                                        await asyncio.wait_for(ws.close(), timeout=1.0)
+                                    except Exception:
+                                        pass
+                                    return
                     elif msg_type == "alert":
                         tts_done_event.set()
                         alert_msg = str(data.get("message") or data.get("status") or "Sunucu uyarısı").strip()
@@ -405,18 +412,13 @@ async def run_voice_session(
                                 k in lowered
                                 for k in ("görüşürüz", "uykuya geç", "hoşça kal", "goodbye", "bye bye", "go to sleep")
                             ):
-                                sm.request_sleep_after_tts()
-
-                                async def _sleep_fallback() -> None:
-                                    await asyncio.sleep(1.2)
-                                    if sm.sleep_after_tts and sm.state != BridgeState.ACTIVE_SPEAKING:
-                                        sm.enter_standby("veda sonrası")
-                                        try:
-                                            await asyncio.wait_for(ws.close(), timeout=1.0)
-                                        except Exception:
-                                            pass
-
-                                asyncio.create_task(_sleep_fallback())
+                                await audio.flush_playback()
+                                sm.enter_standby("veda")
+                                try:
+                                    await asyncio.wait_for(ws.close(), timeout=1.0)
+                                except Exception:
+                                    pass
+                                return
                     elif msg_type == "mcp":
                         prev_state = sm.state
                         sm.on_user_speech_end()
@@ -795,22 +797,22 @@ async def run_voice_session(
                 await eyes.set_theme(new_theme)
 
     async def _on_update_app() -> None:
-        await mesh._notify("Zhilly Güncelleme", "GitHub kontrol ediliyor...")
+        eyes.show_toast("Zhilly Güncelleme", "GitHub kontrol ediliyor...", duration=3.0)
         info = await check_for_updates()
         if not info.get("ok"):
-            await mesh._notify("Zhilly Güncelleme", f"Kontrol başarısız: {info.get('error', '')}")
+            eyes.show_toast("Zhilly Güncelleme", f"Kontrol başarısız: {info.get('error', '')}", duration=5.0)
             return
         if not info.get("has_update"):
             tag = info.get("latest_tag") or "main"
-            await mesh._notify("Zhilly Güncelleme", f"Zaten en güncel sürümdesiniz ({tag}).")
+            eyes.show_toast("Zhilly Güncelleme", f"Zaten en güncel sürümdesiniz ({tag}).", duration=4.0)
             return
         res = await apply_update()
         if res.get("ok"):
             msg = "Güncelleme indirildi! Değişiklikler için Zhilly'yi yeniden başlatın."
             print(f"\n[Zhilly Güncelleme] {msg}\n", flush=True)
-            await mesh._notify("Zhilly Güncelleme", msg)
+            eyes.show_toast("Zhilly Güncelleme", msg, duration=6.0)
         else:
-            await mesh._notify("Zhilly Güncelleme", f"Hata: {res.get('output', '')[:120]}")
+            eyes.show_toast("Zhilly Güncelleme", f"Hata: {res.get('output', '')[:120]}", duration=5.0)
 
     async def _startup_update_check() -> None:
         try:
@@ -818,9 +820,9 @@ async def run_voice_session(
             info = await check_for_updates()
             if info.get("ok") and info.get("has_update"):
                 tag = f" ({info['latest_tag']})" if info.get("latest_tag") else ""
-                msg = f"Yeni Zhilly PC sürümü mevcut{tag} ({info['behind']} güncelleme). Sağ Tık -> Güncelle ile yükleyebilirsiniz."
+                msg = f"Yeni Zhilly PC sürümü mevcut{tag} ({info['behind']} güncelleme). Sağ Tık -> Güncelle."
                 print(f"\n[GÜNCELLEME MEVCUT] {msg}\n", flush=True)
-                await mesh._notify("Zhilly Güncelleme Mevcut", msg)
+                eyes.show_toast("Zhilly Güncelleme Mevcut", msg, duration=6.0)
         except Exception:
             pass
 
@@ -838,6 +840,12 @@ async def run_voice_session(
     )
     quiet_hud.set_theme(eyes._theme)
     mesh._on_transfer_progress = lambda pct, lbl: eyes.set_transfer_progress(pct, lbl)
+    register_ops_tools(
+        mcp_registry,
+        guard,
+        on_toast=lambda title, body: eyes.show_toast(title, body),
+        on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
+    )
 
     def _mcp_set_emotion(emotion: str) -> str:
         eyes.set_emotion(emotion)
@@ -873,7 +881,7 @@ async def run_voice_session(
             "properties": {
                 "theme": {
                     "type": "string",
-                    "enum": ["cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"],
+                    "enum": ["cyber", "jarvis", "kitt", "matrix", "anime", "netrunner", "hal", "pipboy", "stealth", "classic"],
                 },
             },
             "required": ["theme"],

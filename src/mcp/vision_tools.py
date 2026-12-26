@@ -3,7 +3,9 @@ import base64
 import csv
 import io
 import json
+import math
 import os
+import random
 import shutil
 import signal
 import tempfile
@@ -274,23 +276,51 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         )
         return f"Fare sürüklendi: ({x1},{y1}) -> ({x2},{y2})"
 
-    async def draw_sketch(image_path: str, scale: float = 0.45) -> str:
-        if not shutil.which("xdotool"):
-            return "Hata: 'xdotool' kurulu değil."
-        target = guard.check_path(image_path) if guard else Path(image_path).expanduser().resolve()
-        if not target.is_file():
-            return f"Görsel dosyası bulunamadı: {target}"
+    async def _get_canvas_box(scale: float = 0.5) -> tuple[int, int, int, int]:
+        _, geo = await _run_exec("xdotool", "getdisplaygeometry")
+        parts = geo.decode("utf-8", errors="replace").split()
+        sw, sh = (int(parts[0]), int(parts[1])) if len(parts) == 2 else (1920, 1080)
+        cw = max(120, int(sw * scale))
+        ch = max(120, int(sh * scale))
+        return (sw - cw) // 2, (sh - ch) // 2, cw, ch
+
+    def _smooth_stroke(pts: list[tuple[int, int]], samples_per_seg: int = 4) -> list[tuple[int, int]]:
+        if len(pts) < 3:
+            return pts
+        ext = [pts[0]] + pts + [pts[-1]]
+        out: list[tuple[int, int]] = []
+        for i in range(1, len(ext) - 2):
+            p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+            for s in range(samples_per_seg):
+                t = s / float(samples_per_seg)
+                t2 = t * t
+                t3 = t2 * t
+                x = 0.5 * (
+                    (2 * p1[0])
+                    + (-p0[0] + p2[0]) * t
+                    + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2
+                    + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3
+                )
+                y = 0.5 * (
+                    (2 * p1[1])
+                    + (-p0[1] + p2[1]) * t
+                    + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2
+                    + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3
+                )
+                out.append((int(round(x)), int(round(y))))
+        out.append(pts[-1])
+        return out
+
+    async def _sketch_image_file(target: Path, scale: float = 0.45) -> str:
         strokes, iw, ih = _extract_edge_strokes(target)
         if not strokes:
             return "Görselde çizilecek belirgin kenar/kontur bulunamadı."
-
         _, geo = await _run_exec("xdotool", "getdisplaygeometry")
         parts = geo.decode("utf-8", errors="replace").split()
         sw, sh = (int(parts[0]), int(parts[1])) if len(parts) == 2 else (1920, 1080)
         factor = min((sw * scale) / max(1, iw), (sh * scale) / max(1, ih))
         ox = int((sw - iw * factor) / 2)
         oy = int((sh - ih * factor) / 2)
-
         screen_strokes = [
             [(ox + int(px * factor), oy + int(py * factor)) for px, py in stroke]
             for stroke in strokes
@@ -298,7 +328,15 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         await _replay_strokes(screen_strokes, step_delay=0.006)
         return f"Eskiz tuvalde çizildi ({len(screen_strokes)} fırça darbesi)."
 
-    async def draw_path(paths: list[list[list[int]]]) -> str:
+    async def draw_sketch(image_path: str, scale: float = 0.45) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        target = guard.check_path(image_path) if guard else Path(image_path).expanduser().resolve()
+        if not target.is_file():
+            return f"Görsel dosyası bulunamadı: {target}"
+        return await _sketch_image_file(target, scale=scale)
+
+    async def draw_path(paths: list[list[list[int]]], smooth: bool = True) -> str:
         if not shutil.which("xdotool"):
             return "Hata: 'xdotool' kurulu değil."
         screen_strokes = [
@@ -308,8 +346,200 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         screen_strokes = [s for s in screen_strokes if len(s) >= 2]
         if not screen_strokes:
             return "Çizilecek geçerli koordinat yolu bulunamadı."
-        await _replay_strokes(screen_strokes, step_delay=0.008)
+        if smooth:
+            screen_strokes = [_smooth_stroke(s) for s in screen_strokes]
+        await _replay_strokes(screen_strokes, step_delay=0.007)
         return f"Şekil tuvalde çizildi ({len(screen_strokes)} yol)."
+
+    async def draw_scene(
+        elements: list[str],
+        scale: float = 0.55,
+        seed: int = 0,
+        brush_variation: bool = True,
+    ) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        rng = random.Random(seed or int(time.time()))
+        ox, oy, cw, ch = await _get_canvas_box(scale=scale)
+
+        def pt(nx: float, ny: float) -> tuple[int, int]:
+            return (ox + int(nx * cw), oy + int(ny * ch))
+
+        alias = {
+            "dağ": "mountains", "dağlar": "mountains", "mountain": "mountains",
+            "ağaç": "trees", "ağaçlar": "trees", "tree": "trees", "orman": "trees",
+            "kuş": "birds", "kuşlar": "birds", "bird": "birds",
+            "güneş": "sun", "ay": "moon", "bulut": "clouds", "bulutlar": "clouds",
+            "cloud": "clouds", "göl": "lake", "deniz": "lake", "water": "lake",
+            "ev": "house", "kulübe": "house", "cabin": "house",
+            "yıldız": "stars", "yıldızlar": "stars", "star": "stars",
+            "yol": "path", "patika": "path",
+        }
+        want = {alias.get(e.strip().lower(), e.strip().lower()) for e in elements if e.strip()}
+        if not want:
+            want = {"mountains", "trees", "birds", "sun"}
+
+        bg_strokes: list[list[tuple[int, int]]] = []
+        fg_strokes: list[list[tuple[int, int]]] = []
+
+        if "sun" in want or "moon" in want:
+            cx, cy, r = 0.78, 0.20, 0.055
+            circle = [
+                pt(cx + r * math.cos(a), cy + r * (cw / max(1, ch)) * math.sin(a))
+                for a in [i * (2 * math.pi / 18) for i in range(19)]
+            ]
+            bg_strokes.append(circle)
+            if "sun" in want:
+                for i in range(8):
+                    a = i * (math.pi / 4)
+                    bg_strokes.append([
+                        pt(cx + (r * 1.35) * math.cos(a), cy + (r * 1.35) * (cw / max(1, ch)) * math.sin(a)),
+                        pt(cx + (r * 1.85) * math.cos(a), cy + (r * 1.85) * (cw / max(1, ch)) * math.sin(a)),
+                    ])
+
+        if "stars" in want:
+            for _ in range(7):
+                sx = rng.uniform(0.08, 0.92)
+                sy = rng.uniform(0.06, 0.28)
+                bg_strokes.append([pt(sx - 0.012, sy), pt(sx + 0.012, sy)])
+                bg_strokes.append([pt(sx, sy - 0.018), pt(sx, sy + 0.018)])
+
+        if "clouds" in want:
+            for cx, cy, w in ((0.24, 0.18, 0.14), (0.54, 0.13, 0.16)):
+                arc = [
+                    pt(cx - w * 0.5, cy),
+                    pt(cx - w * 0.35, cy - 0.045),
+                    pt(cx - w * 0.1, cy - 0.03),
+                    pt(cx + w * 0.08, cy - 0.06),
+                    pt(cx + w * 0.3, cy - 0.035),
+                    pt(cx + w * 0.5, cy),
+                    pt(cx - w * 0.5, cy),
+                ]
+                bg_strokes.append(_smooth_stroke(arc, 3))
+
+        if "mountains" in want:
+            for layer, base_y, amp in ((0, 0.56, 0.24), (1, 0.62, 0.18)):
+                pts_m = []
+                steps = 10
+                for i in range(steps + 1):
+                    nx = i / steps
+                    peak = math.sin(nx * math.pi * (2.2 + layer * 0.7) + rng.uniform(-0.3, 0.3))
+                    ny = base_y - max(0.02, abs(peak) * amp) + rng.uniform(-0.02, 0.02)
+                    pts_m.append(pt(nx, ny))
+                bg_strokes.append(pts_m)
+            bg_strokes.append([pt(0.02, 0.64), pt(0.98, 0.64)])
+
+        if "lake" in want:
+            for i in range(6):
+                ry = 0.68 + i * 0.04
+                rx = rng.uniform(0.18, 0.55)
+                rw = rng.uniform(0.12, 0.28)
+                bg_strokes.append([pt(rx, ry), pt(rx + rw, ry)])
+
+        if "path" in want:
+            p_left = _smooth_stroke([pt(0.45, 0.64), pt(0.40, 0.76), pt(0.32, 0.96)], 4)
+            p_right = _smooth_stroke([pt(0.51, 0.64), pt(0.56, 0.76), pt(0.68, 0.96)], 4)
+            fg_strokes.extend([p_left, p_right])
+
+        if "house" in want:
+            hx, hy, hw, hh = 0.64, 0.66, 0.13, 0.12
+            fg_strokes.append([pt(hx, hy), pt(hx, hy + hh), pt(hx + hw, hy + hh), pt(hx + hw, hy)])
+            fg_strokes.append([pt(hx - 0.02, hy), pt(hx + hw * 0.5, hy - 0.09), pt(hx + hw + 0.02, hy), pt(hx - 0.02, hy)])
+            fg_strokes.append([pt(hx + hw * 0.35, hy + hh), pt(hx + hw * 0.35, hy + hh * 0.45), pt(hx + hw * 0.6, hy + hh * 0.45), pt(hx + hw * 0.6, hy + hh)])
+
+        if "trees" in want:
+            tree_spots = [(0.14, 0.86, 0.19), (0.24, 0.80, 0.15), (0.35, 0.88, 0.17), (0.84, 0.85, 0.20)]
+            for tx, ty, th in tree_spots:
+                fg_strokes.append([pt(tx, ty), pt(tx, ty - th * 0.55)])
+                for tier in range(3):
+                    y_top = ty - th * (0.45 + tier * 0.22)
+                    y_bot = y_top + th * 0.28
+                    half_w = th * (0.28 - tier * 0.06)
+                    fg_strokes.append([pt(tx - half_w, y_bot), pt(tx, y_top), pt(tx + half_w, y_bot)])
+                fg_strokes.append([pt(tx, ty - th * 0.35), pt(tx - th * 0.12, ty - th * 0.52)])
+                fg_strokes.append([pt(tx, ty - th * 0.42), pt(tx + th * 0.11, ty - th * 0.58)])
+
+        if "birds" in want:
+            for bx, by, bw in ((0.32, 0.22, 0.032), (0.39, 0.18, 0.025), (0.46, 0.25, 0.028), (0.58, 0.20, 0.022), (0.64, 0.27, 0.020)):
+                bird = _smooth_stroke([
+                    pt(bx - bw, by + bw * 0.25),
+                    pt(bx - bw * 0.45, by - bw * 0.35),
+                    pt(bx, by + bw * 0.15),
+                    pt(bx + bw * 0.45, by - bw * 0.35),
+                    pt(bx + bw, by + bw * 0.25),
+                ], 3)
+                fg_strokes.append(bird)
+
+        if bg_strokes:
+            await _replay_strokes(bg_strokes, step_delay=0.007)
+        if fg_strokes:
+            if brush_variation:
+                await _run_exec("xdotool", "key", "--clearmodifiers", "bracketleft")
+                await asyncio.sleep(0.05)
+            await _replay_strokes(fg_strokes, step_delay=0.007)
+            if brush_variation:
+                await _run_exec("xdotool", "key", "--clearmodifiers", "bracketright")
+
+        total = len(bg_strokes) + len(fg_strokes)
+        return f"Kompozisyon eskizi tuvalde çizildi ({', '.join(sorted(want))}, {total} darbe)."
+
+    async def draw_from_prompt(query: str, scale: float = 0.45) -> str:
+        if not shutil.which("xdotool"):
+            return "Hata: 'xdotool' kurulu değil."
+        q = query.strip()
+        if not q:
+            return "Hata: 'query' boş."
+
+        import aiohttp
+        import urllib.parse
+
+        img_url = ""
+        headers = {"User-Agent": "ZhillyPC/2.0 (https://github.com/sacriphanius/Zhilly-PC)"}
+        async with aiohttp.ClientSession(headers=headers) as session:
+            for suffix in (" silhouette", " sketch", ""):
+                search_q = urllib.parse.quote_plus(f"{q}{suffix}")
+                api_url = (
+                    "https://commons.wikimedia.org/w/api.php?"
+                    f"action=query&generator=search&gsrnamespace=6&gsrsearch={search_q}"
+                    "&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json"
+                )
+                try:
+                    async with session.get(api_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                        if resp.status != 200:
+                            continue
+                        data = await resp.json()
+                    pages = (data.get("query") or {}).get("pages") or {}
+                    for page in pages.values():
+                        infos = page.get("imageinfo") or []
+                        if not infos:
+                            continue
+                        info = infos[0]
+                        mime = str(info.get("mime") or "")
+                        cand = str(info.get("thumburl") or info.get("url") or "")
+                        if cand and mime in ("image/png", "image/jpeg", "image/webp", "image/svg+xml"):
+                            if cand.endswith(".svg") and info.get("thumburl"):
+                                cand = str(info["thumburl"])
+                            img_url = cand
+                            break
+                    if img_url:
+                        break
+                except Exception:
+                    continue
+
+            if not img_url:
+                return f"'{q}' için uygun bir referans çizim bulunamadı."
+
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            try:
+                async with session.get(img_url, timeout=aiohttp.ClientTimeout(total=15)) as img_resp:
+                    if img_resp.status != 200:
+                        return f"Referans görsel indirilemedi (HTTP {img_resp.status})."
+                    tmp_path.write_bytes(await img_resp.read())
+                res = await _sketch_image_file(tmp_path, scale=scale)
+                return f"Referans bulundu ve çizildi ({q}): {res}"
+            finally:
+                tmp_path.unlink(missing_ok=True)
 
     rec_state: dict = {"proc": None, "path": None, "started_at": 0.0, "kind": ""}
 
@@ -575,7 +805,7 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
     )
     registry.register(
         "draw_path",
-        "Verilen koordinat yollarını ([[[x1,y1],[x2,y2],...]]) aktif çizim tuvalinde fareyle çizer (daire, üçgen, yıldız, serbest şekiller için).",
+        "Verilen koordinat yollarını ([[[x1,y1],[x2,y2],...]]) yumuşak eğrilerle aktif çizim tuvalinde fareyle çizer (daire, üçgen, yıldız, serbest şekiller için).",
         {
             "type": "object",
             "properties": {
@@ -586,10 +816,39 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
                         "items": {"type": "array", "items": {"type": "integer"}},
                     },
                 },
+                "smooth": {"type": "boolean"},
             },
             "required": ["paths"],
         },
         draw_path,
+    )
+    registry.register(
+        "draw_scene",
+        "Ağaçlar, dağlar, kuşlar, güneş, ay, bulut, göl, ev, yıldız gibi öğelerden oluşan katmanlı manzara/kompozisyon eskizini aktif çizim tuvalinde çizer.",
+        {
+            "type": "object",
+            "properties": {
+                "elements": {"type": "array", "items": {"type": "string"}},
+                "scale": {"type": "number"},
+                "seed": {"type": "integer"},
+                "brush_variation": {"type": "boolean"},
+            },
+            "required": ["elements"],
+        },
+        draw_scene,
+    )
+    registry.register(
+        "draw_from_prompt",
+        "İstenen konu için (ör. 'koşan köpekler', 'running dog', 'dragon') internetten referans çizim/silüet bulup aktif çizim tuvalinde eskiz olarak çizer.",
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "scale": {"type": "number"},
+            },
+            "required": ["query"],
+        },
+        draw_from_prompt,
     )
     registry.register(
         "screen_record",

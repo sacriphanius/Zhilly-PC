@@ -13,7 +13,7 @@ CLASSIC_SCRIPT = Path(__file__).resolve().with_name("eyes_window.py")
 CYBER_SCRIPT = Path(__file__).resolve().with_name("cyber_visor.py")
 QUIET_HUD_SCRIPT = Path(__file__).resolve().with_name("quiet_hud.py")
 THEME_FILE = Path.home() / ".config" / "zhilly-pc" / "visor_theme.json"
-VALID_THEMES = {"cyber", "jarvis", "kitt", "matrix", "anime", "stealth", "classic"}
+VALID_THEMES = {"cyber", "jarvis", "kitt", "matrix", "anime", "netrunner", "hal", "pipboy", "stealth", "classic"}
 
 
 class EyesProcess:
@@ -159,6 +159,15 @@ class EyesProcess:
 
     def send_quiet_reply(self, text: str) -> None:
         self._send_cmd(f"quiet_reply:{json.dumps(text, ensure_ascii=False)}")
+
+    def show_toast(self, title: str, body: str, duration: float = 4.5) -> None:
+        self._send_cmd(f"toast:{json.dumps({'title': title, 'body': body, 'duration': duration}, ensure_ascii=False)}")
+
+    def set_focus_progress(self, remaining_sec: int, total_sec: int) -> None:
+        if total_sec <= 0 or remaining_sec <= 0:
+            self._send_cmd("focus_clear")
+        else:
+            self._send_cmd(f"focus:{int(remaining_sec)}:{int(total_sec)}")
 
     async def set_theme(self, theme: str, from_ui: bool = False) -> bool:
         t_key = theme.strip().lower()

@@ -441,6 +441,40 @@ class TestCore(unittest.TestCase):
         self.assertTrue(info["has_update"])
         self.assertEqual(info["behind"], 3)
 
+    def test_ops_tools_focus_serial_docker_port(self):
+        from mcp.ops_tools import register_ops_tools
+
+        reg = McpRegistry()
+        guard = SecurityGuard()
+        toasts = []
+        register_ops_tools(reg, guard, on_toast=lambda t, b: toasts.append((t, b)))
+
+        async def _run():
+            r_start = await reg.handle_message(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "focus_timer", "arguments": {"action": "start", "minutes": 10, "dnd": False}}}
+            )
+            r_stat = await reg.handle_message(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "focus_timer", "arguments": {"action": "status"}}}
+            )
+            r_stop = await reg.handle_message(
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "focus_timer", "arguments": {"action": "stop"}}}
+            )
+            r_kill_unconfirmed = await reg.handle_message(
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "port_service_ops", "arguments": {"action": "kill_port", "port": 8080, "confirmed": False}}}
+            )
+            r_bad_serial = await reg.handle_message(
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "serial_bridge", "arguments": {"action": "read", "port": "/etc/passwd"}}}
+            )
+            return r_start, r_stat, r_stop, r_kill_unconfirmed, r_bad_serial
+
+        r_start, r_stat, r_stop, r_kill, r_serial = asyncio.run(_run())
+        self.assertIn("başlatıldı", r_start["result"]["content"][0]["text"])
+        self.assertIn("Odak Modu", r_stat["result"]["content"][0]["text"])
+        self.assertIn("durduruldu", r_stop["result"]["content"][0]["text"])
+        self.assertIn("Onay gerekiyor", r_kill["result"]["content"][0]["text"])
+        self.assertIn("Geçersiz", r_serial["result"]["content"][0]["text"])
+        self.assertGreaterEqual(len(toasts), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
