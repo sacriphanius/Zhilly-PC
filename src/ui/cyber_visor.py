@@ -157,6 +157,7 @@ class CyberVisorWidget(QWidget):
         self._pet_reset_at: float = 0.0
         self._focus_rem: int = 0
         self._focus_total: int = 0
+        self._net_mode: bool = False
         self._transfer_pct: int | None = None
         self._transfer_label: str = ""
         self._transfer_until: float = 0.0
@@ -324,6 +325,10 @@ class CyberVisorWidget(QWidget):
                         self._focus_total = max(0, int(parts[2]))
                     except (IndexError, ValueError):
                         pass
+                elif cmd == "net_mode:on":
+                    self._net_mode = True
+                elif cmd == "net_mode:off":
+                    self._net_mode = False
                 elif cmd.startswith("toast:"):
                     try:
                         payload = json.loads(cmd.split(":", 1)[1])
@@ -654,6 +659,7 @@ class CyberVisorWidget(QWidget):
         act_quiet_listen = quiet_menu.addAction(tr("Ekrandakini Dinle ve Anlat", "Listen & Explain Audio"))
         act_quiet_ask = quiet_menu.addAction(tr("Sakin Modda Soru Sor...", "Ask in Quiet Mode..."))
         act_settings = menu.addAction(tr("Ayarlar & Durum...", "Settings & Status..."))
+        act_net_mode = menu.addAction(tr("Ağ Modu (Aç / Kapat)", "Network Mode (On / Off)"))
         act_update = menu.addAction(tr("Güncelle", "Update"))
         menu.addSeparator()
         act_quit = menu.addAction(tr("Çıkış", "Quit"))
@@ -712,6 +718,8 @@ class CyberVisorWidget(QWidget):
             self._enter_terminal_mode()
         elif chosen == act_settings:
             print("OPEN_SETTINGS", flush=True)
+        elif chosen == act_net_mode:
+            print("NET_MODE_TOGGLE", flush=True)
         elif chosen == act_update:
             print("UPDATE_APP", flush=True)
         elif chosen == act_quit:
@@ -803,6 +811,10 @@ class CyberVisorWidget(QWidget):
             p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, header)
             return
 
+        if self._net_mode:
+            self._paint_net_mode(p, t, w, h, cy, QColor(THEME_COLORS.get(self._theme, "#00f0ff")))
+            return
+
         if self._state in ("standby", "active_listen"):
             self._paint_standby_or_listen(p, t, w, h, cy, neon, glow)
 
@@ -839,6 +851,37 @@ class CyberVisorWidget(QWidget):
 
         else:
             self._paint_speaking_theme(p, t, w, h, cy, neon, glow)
+
+    def _paint_net_mode(self, p: QPainter, t: float, w: int, h: int, cy: float, neon: QColor) -> None:
+        glow = QColor(neon)
+        glow.setAlpha(75)
+        lx, rx = 20.0, w - 42.0
+        mw, mh = 22.0, 15.0
+        my = cy - mh / 2.0 - 2.0
+
+        for px in (lx, rx):
+            p.setPen(QPen(glow, 3.0))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(px, my, mw, mh), 2.5, 2.5)
+            p.setPen(QPen(neon, 1.6))
+            p.setBrush(QColor(11, 18, 32, 200))
+            p.drawRoundedRect(QRectF(px, my, mw, mh), 2.5, 2.5)
+            p.drawLine(QPoint(int(px + mw * 0.5), int(my + mh)), QPoint(int(px + mw * 0.5), int(my + mh + 4)))
+            p.drawLine(QPoint(int(px + 5), int(my + mh + 4)), QPoint(int(px + mw - 5), int(my + mh + 4)))
+
+        x1, x2 = lx + mw + 4.0, rx - 4.0
+        ly = my + mh * 0.5
+        p.setPen(QPen(QColor(neon.red(), neon.green(), neon.blue(), 80), 1.4, Qt.DotLine))
+        p.drawLine(QPoint(int(x1), int(ly)), QPoint(int(x2), int(ly)))
+
+        pos = 0.5 + 0.5 * math.sin(t * 4.2)
+        seg_w = 14.0
+        sx = x1 + pos * max(2.0, (x2 - x1) - seg_w)
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawRoundedRect(QRectF(sx - 2, ly - 3, seg_w + 4, 6), 3, 3)
+        p.setBrush(neon)
+        p.drawRoundedRect(QRectF(sx, ly - 1.5, seg_w, 3), 1.5, 1.5)
 
     def _paint_emotion_eyes(self, p: QPainter, w: int, cy: float, neon: QColor, glow: QColor, emo: str) -> None:
         if emo in ("happy", "pet"):

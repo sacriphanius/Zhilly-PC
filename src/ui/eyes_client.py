@@ -26,6 +26,7 @@ class EyesProcess:
         on_mesh_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
         on_quiet_action: Optional[Callable[[str], Coroutine[Any, Any, None]]] = None,
         on_open_settings: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
+        on_net_mode_toggle: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_update_app: Optional[Callable[[], Coroutine[Any, Any, None]]] = None,
         on_theme_changed: Optional[Callable[[str], None]] = None,
         theme: str = "cyber",
@@ -37,6 +38,7 @@ class EyesProcess:
         self._on_mesh_action = on_mesh_action
         self._on_quiet_action = on_quiet_action
         self._on_open_settings = on_open_settings
+        self._on_net_mode_toggle = on_net_mode_toggle
         self._on_update_app = on_update_app
         self._on_theme_changed = on_theme_changed
         self._theme = self._resolve_initial_theme(theme)
@@ -116,6 +118,9 @@ class EyesProcess:
             elif line.strip() == b"OPEN_SETTINGS":
                 if self._on_open_settings:
                     asyncio.create_task(self._on_open_settings())
+            elif line.strip() == b"NET_MODE_TOGGLE":
+                if self._on_net_mode_toggle:
+                    asyncio.create_task(self._on_net_mode_toggle())
             elif line.strip() == b"UPDATE_APP":
                 if self._on_update_app:
                     asyncio.create_task(self._on_update_app())
@@ -168,6 +173,9 @@ class EyesProcess:
             self._send_cmd("focus_clear")
         else:
             self._send_cmd(f"focus:{int(remaining_sec)}:{int(total_sec)}")
+
+    def set_net_mode(self, enabled: bool) -> None:
+        self._send_cmd("net_mode:on" if enabled else "net_mode:off")
 
     async def set_theme(self, theme: str, from_ui: bool = False) -> bool:
         t_key = theme.strip().lower()

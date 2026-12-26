@@ -15,6 +15,7 @@ from audio.pipewire_io import PipeWireAudio
 from audio.wake_word import WakeWordDetector, compute_rms
 from i18n import tr
 from identity import DeviceIdentity
+from net_mode import NetworkModeServer
 from mcp.desktop_tools import register_desktop_tools
 from mcp.game_tools import register_game_tools
 from mcp.job_manager import JobManager
@@ -198,10 +199,13 @@ async def run_voice_session(
         try:
             while True:
                 if read_task is None:
-                    read_task = asyncio.create_task(audio.read_capture_frame())
+                    if net_mode.enabled:
+                        read_task = asyncio.create_task(net_mode.read_capture_frame())
+                    else:
+                        read_task = asyncio.create_task(audio.read_capture_frame())
                 done, _ = await asyncio.wait(
                     {q_task, read_task},
-                    timeout=1.0,
+                    timeout=0.35 if net_mode.enabled else 1.0,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 if q_task in done:
@@ -212,7 +216,7 @@ async def run_voice_session(
                     if pcm is None:
                         await asyncio.sleep(0.1)
                         continue
-                    if wake_detector is not None and wake_detector.enabled:
+                    if not net_mode.enabled and wake_detector is not None and wake_detector.enabled:
                         if wake_detector.process_frame(pcm):
                             return
                 if idle_sound_state["enabled"] and (time.monotonic() - last_idle_chirp) >= 600.0:
@@ -296,10 +300,16 @@ async def run_voice_session(
 
             async def _mic_loop() -> None:
                 while True:
-                    pcm = await audio.read_capture_frame()
-                    if pcm is None:
-                        break
-                    if wake_detector is not None and wake_detector.enabled:
+                    if net_mode.enabled:
+                        try:
+                            pcm = await asyncio.wait_for(net_mode.read_capture_frame(), timeout=0.3)
+                        except asyncio.TimeoutError:
+                            continue
+                    else:
+                        pcm = await audio.read_capture_frame()
+                        if pcm is None:
+                            break
+                    if not net_mode.enabled and wake_detector is not None and wake_detector.enabled:
                         if sm.state == BridgeState.STANDBY:
                             if not was_standby["v"]:
                                 wake_detector.reset()
@@ -330,8 +340,10 @@ async def run_voice_session(
             async def _recv_loop() -> None:
                 async for msg in ws:
                     if isinstance(msg, bytes):
-                        if not quiet_state["enabled"]:
-                            pcm_out = codec.decode(msg)
+                        pcm_out = codec.decode(msg)
+                        if net_mode.enabled:
+                            await net_mode.send_audio(pcm_out)
+                        elif not quiet_state["enabled"]:
                             await audio.write_playback(pcm_out)
                         continue
 
@@ -374,6 +386,8 @@ async def run_voice_session(
                             text = data.get("text", "")
                             if text:
                                 print(f"XiaoZhi: {text}", flush=True)
+                                if net_mode.enabled:
+                                    await net_mode.send_transcript("Zhilly", text)
                                 if quiet_state["enabled"]:
                                     low_t = text.strip().lower().replace(".", "")
                                     is_hallucination = any(
@@ -407,6 +421,8 @@ async def run_voice_session(
                         text = data.get("text", "")
                         if text:
                             print(f"Siz: {text}", flush=True)
+                            if net_mode.enabled:
+                                await net_mode.send_transcript("Siz", text)
                             lowered = text.lower()
                             if any(
                                 k in lowered
@@ -826,6 +842,63 @@ async def run_voice_session(
         except Exception:
             pass
 
+    async def _on_net_wake() -> None:
+        ws_live = active_conn["ws"]
+        sid_live = active_conn["session_id"]
+        if ws_live is None or not sid_live:
+            await enter_queue.put(1)
+            return
+        if sm.state == BridgeState.STANDBY:
+            await enter_queue.put(1)
+        elif sm.state == BridgeState.ACTIVE_SPEAKING:
+            await enter_queue.put(1)
+        else:
+            sm.touch()
+            await _send_json(
+                ws_live,
+                {"session_id": sid_live, "type": "listen", "state": "start", "mode": "auto"},
+            )
+
+    async def _on_net_mic_stop() -> None:
+        ws_live = active_conn["ws"]
+        sid_live = active_conn["session_id"]
+        if ws_live is not None and sid_live and sm.state != BridgeState.STANDBY:
+            await _send_json(ws_live, {"session_id": sid_live, "type": "listen", "state": "stop"})
+            sm.enter_standby("ağ mikrofonu durduruldu")
+
+    async def _on_net_text(txt: str) -> None:
+        await _dispatch_quiet_prompt(txt)
+
+    async def _start_net_mode() -> str:
+        lan_url, local_url, pin = await net_mode.start()
+        await audio.flush_playback()
+        eyes.set_net_mode(True)
+        msg = f"Ağ Modu aktif! Adres: {lan_url} (yerel: {local_url}) | 4 haneli PIN: {pin}"
+        print(f"\n[AĞ MODU] {msg}\n", flush=True)
+        eyes.show_toast("Zhilly Ağ Modu", f"{lan_url}\nPIN: {pin}", duration=10.0)
+        return msg
+
+    async def _stop_net_mode() -> str:
+        await net_mode.stop()
+        eyes.set_net_mode(False)
+        msg = "Ağ Modu kapatıldı; ana bilgisayar mikrofon ve hoparlörü tekrar aktif."
+        print(f"\n[AĞ MODU] {msg}\n", flush=True)
+        eyes.show_toast("Zhilly Ağ Modu", "Kapatıldı — yerel ses aktif.", duration=4.0)
+        return msg
+
+    async def _on_net_mode_toggle() -> None:
+        if net_mode.enabled:
+            await _stop_net_mode()
+        else:
+            await _start_net_mode()
+
+    net_mode = NetworkModeServer(
+        on_wake=_on_net_wake,
+        on_text=_on_net_text,
+        on_close_requested=_stop_net_mode,
+        on_mic_stop=_on_net_mic_stop,
+    )
+
     eyes = EyesProcess(
         _on_eyes_click,
         _on_eyes_quit,
@@ -834,6 +907,7 @@ async def run_voice_session(
         on_mesh_action=_on_mesh_action,
         on_quiet_action=_on_quiet_action,
         on_open_settings=_on_open_settings,
+        on_net_mode_toggle=_on_net_mode_toggle,
         on_update_app=_on_update_app,
         on_theme_changed=quiet_hud.set_theme,
         theme=eye_theme,
@@ -967,11 +1041,36 @@ async def run_voice_session(
         _mcp_quiet_mode,
     )
 
+    async def _mcp_network_mode(action: str = "status") -> str:
+        act = action.strip().lower()
+        if act in ("start", "on", "open"):
+            return await _start_net_mode()
+        if act in ("stop", "off", "close"):
+            return await _stop_net_mode()
+        if net_mode.enabled:
+            return f"Ağ Modu açık: {net_mode.lan_url} | PIN: {net_mode.pin}"
+        return "Ağ Modu kapalı."
+
+    mcp_registry.register(
+        "network_mode",
+        "Ağdaki diğer cihazların tarayıcı üzerinden Zhilly'ye bağlanıp kendi mikrofon/hoparlörüyle ana bilgisayarı yönetebileceği Ağ Modunu açar (start), kapatır (stop) veya durumunu gösterir (status). Açıldığında bağlantı linkini ve 4 haneli PIN'i döndürür.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "stop", "status"]},
+            },
+            "required": ["action"],
+        },
+        _mcp_network_mode,
+    )
+
     async def _eyes_state_sync() -> None:
         while True:
             eyes.set_state(sm.state)
             if sm.state == BridgeState.ACTIVE_SPEAKING:
                 eyes.set_level(audio.playback_level)
+            if net_mode.enabled:
+                await net_mode.send_state(sm.state.value, eyes._theme, audio.playback_level)
             await asyncio.sleep(0.05)
 
     async def _on_new_usb(dev_line: str) -> None:
@@ -1025,6 +1124,7 @@ async def run_voice_session(
             while not enter_queue.empty():
                 enter_queue.get_nowait()
     finally:
+        await net_mode.stop()
         await _stop_live_translate()
         await mesh.stop()
         reader_task.cancel()
