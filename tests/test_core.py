@@ -525,6 +525,46 @@ class TestCore(unittest.TestCase):
             finally:
                 wellbeing_tools.JOURNAL_FILE = orig_journal
 
+    def test_hackrf_tools_sweep_parse_and_baseline(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp import hackrf_tools
+
+        sample_csv = (
+            "2026-12-28, 23:30:00, 433000000, 434000000, 500000, 20, -65.0, -42.5\n"
+            "2026-12-28, 23:30:00, 434000000, 435000000, 500000, 20, -70.0, -68.0\n"
+        )
+        bins = hackrf_tools._parse_sweep_bins(sample_csv)
+        self.assertGreaterEqual(len(bins), 4)
+        self.assertIn((433.5, -42.5), bins)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_dir = hackrf_tools.RF_BASELINE_DIR
+            hackrf_tools.RF_BASELINE_DIR = Path(tmp)
+            try:
+                reg = McpRegistry()
+                guard = SecurityGuard()
+                hackrf_tools.register_hackrf_tools(reg, guard)
+
+                async def _run():
+                    with patch("shutil.which", return_value="/usr/bin/hackrf_sweep"), patch(
+                        "mcp.hackrf_tools._run_exec", new=AsyncMock(return_value=(0, sample_csv))
+                    ):
+                        r_save = await reg.handle_message(
+                            {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "sdr_scan", "arguments": {"action": "baseline_save", "band": "ism433"}}}
+                        )
+                        spike_csv = "2026-12-28, 23:31:00, 433000000, 434000000, 500000, 20, -65.0, -20.0\n"
+                        with patch("mcp.hackrf_tools._run_exec", new=AsyncMock(return_value=(0, spike_csv))):
+                            r_chk = await reg.handle_message(
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "sdr_scan", "arguments": {"action": "baseline_check", "band": "ism433"}}}
+                            )
+                        return r_save, r_chk
+
+                r_save, r_chk = asyncio.run(_run())
+                self.assertIn("kaydedildi", r_save["result"]["content"][0]["text"])
+                self.assertIn("RF Anomali", r_chk["result"]["content"][0]["text"])
+            finally:
+                hackrf_tools.RF_BASELINE_DIR = orig_dir
+
 
 if __name__ == "__main__":
     unittest.main()

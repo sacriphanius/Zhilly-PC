@@ -15,6 +15,7 @@ from audio.pipewire_io import PipeWireAudio
 from audio.wake_word import WakeWordDetector, compute_rms
 from i18n import tr
 from identity import DeviceIdentity
+from live_translate import LiveTranslateController
 from net_mode import NetworkModeServer
 from mcp.desktop_tools import register_desktop_tools
 from mcp.game_tools import register_game_tools
@@ -25,6 +26,7 @@ from mcp.memory_tools import register_memory_tools
 from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.ops_tools import register_ops_tools
+from mcp.hackrf_tools import register_hackrf_tools
 from mcp.wellbeing_tools import register_wellbeing_tools
 from mcp.registry import McpRegistry
 from mcp.security_tools import register_security_tools
@@ -319,7 +321,7 @@ async def run_voice_session(
                                 await _toggle_wake()
                         else:
                             was_standby["v"] = False
-                    live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
+                    live_on = live_ctrl.active
                     if sm.state == BridgeState.ACTIVE_LISTEN and not live_on:
                         if quiet_state["terminal_open"]:
                             sm.check_silence_timeout()
@@ -342,7 +344,7 @@ async def run_voice_session(
                 async for msg in ws:
                     if isinstance(msg, bytes):
                         pcm_out = codec.decode(msg)
-                        if net_mode.enabled:
+                        if net_mode.enabled and net_mode.has_client:
                             await net_mode.send_audio(pcm_out)
                         elif not quiet_state["enabled"]:
                             await audio.write_playback(pcm_out)
@@ -350,7 +352,7 @@ async def run_voice_session(
 
                     data = json.loads(msg)
                     msg_type = data.get("type")
-                    if live_translate_task.get("task") is not None and not live_translate_task["task"].done():
+                    if live_ctrl.active:
                         logger.info(
                             "Canlı çeviri — sunucu mesajı: %s",
                             {k: (str(v)[:80] if k != "payload" else "...") for k, v in data.items()},
@@ -364,7 +366,7 @@ async def run_voice_session(
                             eyes.clear_emotion()
                             new_state = sm.on_tts_stop()
                             tts_done_event.set()
-                            live_on = live_translate_task.get("task") is not None and not live_translate_task["task"].done()
+                            live_on = live_ctrl.active
                             if new_state == BridgeState.ACTIVE_LISTEN and not live_on and not quiet_state["terminal_open"]:
                                 await _send_json(
                                     ws,
@@ -394,7 +396,7 @@ async def run_voice_session(
                                     is_hallucination = any(
                                         h in low_t for h in ("altyazı mk", "altyazı m k", "subtitles by")
                                     )
-                                    if not (is_hallucination and live_translate_task.get("task") is not None and not live_translate_task["task"].done()):
+                                    if not (is_hallucination and live_ctrl.active):
                                         quiet_state["text"] = f"{quiet_state['text']} {text}".strip()
                                         await quiet_hud.show_text(quiet_state["text"])
                                         eyes.send_quiet_reply(quiet_state["text"])
@@ -609,90 +611,26 @@ async def run_voice_session(
 
     async def _on_quiet_hud_closed() -> None:
         quiet_state["enabled"] = False
-        await _stop_live_translate()
+        await live_ctrl.stop()
 
     quiet_hud = QuietHudProcess(theme=eye_theme, on_closed=_on_quiet_hud_closed)
-    live_translate_task: dict[str, Any] = {"task": None, "lang": "tr"}
-
-    async def _live_translate_loop(target_lang: str = "tr") -> None:
-        from mcp.desktop_tools import _pcm_rms, _record_pcm_chunk
-
-        frame_bytes = 16000 * 2 * 60 // 1000
-        first_pass = True
-        while True:
-            try:
-                if active_conn["ws"] is None:
-                    if sm.state == BridgeState.STANDBY:
-                        await enter_queue.put(1)
-                    await asyncio.sleep(0.3)
-                    continue
-
-                ws_live = active_conn["ws"]
-                sid_live = active_conn["session_id"]
-                if ws_live is None or not sid_live:
-                    await asyncio.sleep(0.3)
-                    continue
-
-                if first_pass:
-                    first_pass = False
-                    await asyncio.sleep(3.0)
-                    continue
-
-                pcm_bytes = await _record_pcm_chunk(4, source="system")
-                if len(pcm_bytes) < frame_bytes * 10 or _pcm_rms(pcm_bytes) < 120.0:
-                    await asyncio.sleep(0.2)
-                    continue
-
-                ws_live = active_conn["ws"]
-                sid_live = active_conn["session_id"]
-                if ws_live is None or not sid_live:
-                    continue
-
-                tts_done_event.clear()
-                sm.touch()
-                sm.state = BridgeState.ACTIVE_LISTEN
-                await _send_json(
-                    ws_live,
-                    {"session_id": sid_live, "type": "listen", "state": "start", "mode": "manual"},
-                )
-                for off in range(0, len(pcm_bytes) - frame_bytes + 1, frame_bytes):
-                    sm.touch()
-                    await ws_live.send(codec.encode(pcm_bytes[off : off + frame_bytes]))
-                    await asyncio.sleep(0.015)
-                sm.on_user_speech_end()
-                await _send_json(
-                    ws_live,
-                    {"session_id": sid_live, "type": "listen", "state": "stop"},
-                )
-                try:
-                    await asyncio.wait_for(tts_done_event.wait(), timeout=8.0)
-                except asyncio.TimeoutError:
-                    pass
-                sm.state = BridgeState.ACTIVE_LISTEN
-            except asyncio.CancelledError:
-                return
-            except Exception:
-                await asyncio.sleep(0.5)
+    live_ctrl = LiveTranslateController(
+        sm=sm,
+        codec=codec,
+        active_conn=active_conn,
+        enter_queue=enter_queue,
+        tts_done_event=tts_done_event,
+        send_json=_send_json,
+        show_hud=quiet_hud.show_text,
+    )
 
     async def _start_live_translate(target_lang: str = "tr") -> None:
-        await _stop_live_translate()
-        lang = "en" if target_lang == "en" else "tr"
-        live_translate_task["lang"] = lang
         quiet_state["enabled"] = True
         await audio.flush_playback()
-        lbl = "İngilizceye" if lang == "en" else "Türkçeye"
-        await quiet_hud.show_text(f"Canlı Çeviri HUD ({lbl}) aktif — sistem sesi dinleniyor...")
-        live_translate_task["task"] = asyncio.create_task(_live_translate_loop(lang))
+        await live_ctrl.start(target_lang)
 
     async def _stop_live_translate() -> None:
-        t = live_translate_task.get("task")
-        if t is not None and not t.done():
-            t.cancel()
-            try:
-                await t
-            except asyncio.CancelledError:
-                pass
-        live_translate_task["task"] = None
+        await live_ctrl.stop()
 
     async def _dispatch_quiet_prompt(prompt: str) -> None:
         quiet_state["enabled"] = True
@@ -849,12 +787,10 @@ async def run_voice_session(
         if ws_live is None or not sid_live:
             await enter_queue.put(1)
             return
-        if sm.state == BridgeState.STANDBY:
-            await enter_queue.put(1)
-        elif sm.state == BridgeState.ACTIVE_SPEAKING:
+        if sm.state in (BridgeState.STANDBY, BridgeState.ACTIVE_SPEAKING):
             await enter_queue.put(1)
         else:
-            sm.touch()
+            sm.wake_up()
             await _send_json(
                 ws_live,
                 {"session_id": sid_live, "type": "listen", "state": "start", "mode": "auto"},
@@ -920,6 +856,11 @@ async def run_voice_session(
         guard,
         on_toast=lambda title, body: eyes.show_toast(title, body),
         on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
+    )
+    register_hackrf_tools(
+        mcp_registry,
+        guard,
+        on_toast=lambda title, body: eyes.show_toast(title, body),
     )
     register_wellbeing_tools(
         mcp_registry,

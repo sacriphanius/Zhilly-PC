@@ -23,6 +23,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Zhilly — Ağ Modu</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png" type="image/png">
+<link rel="apple-touch-icon" sizes="256x256" href="/icon.png">
+<meta name="theme-color" content="#18181b">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -133,7 +138,10 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <button class="danger" onclick="closeNetMode()">Ağ Modunu Kapat</button>
     </div>
     <canvas id="eyes" width="260" height="110"></canvas>
-    <button class="primary" id="micBtn" onclick="toggleMic()">Mikrofonu Başlat &amp; Konuş</button>
+    <div class="row" style="align-items:center;">
+      <button class="primary" id="micBtn" style="flex:1;" onclick="onMicClick()">Mikrofonu Başlat &amp; Konuş</button>
+      <button id="pttToggle" onclick="togglePttMode()" style="font-size:12px;padding:10px 10px;">Mod: Sürekli</button>
+    </div>
     <div class="log" id="logBox"></div>
     <div class="row">
       <input id="txtInput" type="text" placeholder="Yazılı komut gönder..." onkeydown="if(event.key==='Enter')sendText()">
@@ -157,6 +165,7 @@ let micActive = false;
 let micStream = null;
 let micProc = null;
 let micGain = null;
+let pttMode = false;
 let nextPlayAt = 0;
 
 function addLog(who, text, cls) {
@@ -229,12 +238,8 @@ function closeNetMode() {
   }
 }
 
-async function toggleMic() {
-  if (micActive) {
-    stopMic();
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "mic_stop" }));
-    return;
-  }
+async function startMic() {
+  if (micActive) return;
   try {
     if (!playCtx) playCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (playCtx.state === "suspended") await playCtx.resume();
@@ -283,7 +288,7 @@ async function toggleMic() {
       const btn = document.getElementById("micBtn");
       if (btn && micActive) {
         const bars = peak > 0.04 ? " |||" : (peak > 0.01 ? " ||" : "");
-        btn.textContent = "Dinleniyor..." + bars + " (Durdurmak için dokun)";
+        btn.textContent = (pttMode ? "Konuşuluyor..." : "Dinleniyor...") + bars + (pttMode ? "" : " (Durdurmak için dokun)");
       }
       while (buf.length >= 960) {
         const pcm = new Int16Array(buf.splice(0, 960));
@@ -294,21 +299,42 @@ async function toggleMic() {
     micProc.connect(micGain);
     micGain.connect(micCtx.destination);
     micActive = true;
-    document.getElementById("micBtn").textContent = "Dinleniyor... (Durdurmak için dokun)";
+    document.getElementById("micBtn").textContent = pttMode ? "Konuşuluyor..." : "Dinleniyor... (Durdurmak için dokun)";
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "mic_start" }));
   } catch (err) {
     addLog("Mikrofon Hatası:", String(err), "who-you");
   }
 }
 
-function stopMic() {
+function stopMic(sendStop = true) {
+  const wasActive = micActive;
   micActive = false;
   if (micProc) { try { micProc.disconnect(); } catch (_) {} micProc = null; }
   if (micGain) { try { micGain.disconnect(); } catch (_) {} micGain = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   if (micCtx) { try { micCtx.close(); } catch (_) {} micCtx = null; }
   const btn = document.getElementById("micBtn");
-  if (btn) btn.textContent = "Mikrofonu Başlat & Konuş";
+  if (btn) btn.textContent = pttMode ? "Basılı Tut & Konuş" : "Mikrofonu Başlat & Konuş";
+  if (sendStop && wasActive && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "mic_stop" }));
+}
+
+function onMicClick() {
+  if (pttMode) return;
+  if (micActive) stopMic(true);
+  else startMic();
+}
+
+function togglePttMode() {
+  stopMic(true);
+  pttMode = !pttMode;
+  document.getElementById("pttToggle").textContent = pttMode ? "Mod: Bas-Konuş" : "Mod: Sürekli";
+  document.getElementById("micBtn").textContent = pttMode ? "Basılı Tut & Konuş" : "Mikrofonu Başlat & Konuş";
+}
+
+const micBtnEl = document.getElementById("micBtn");
+micBtnEl.addEventListener("pointerdown", (e) => { if (pttMode) { e.preventDefault(); startMic(); } });
+for (const evName of ["pointerup", "pointerleave", "pointercancel"]) {
+  micBtnEl.addEventListener(evName, () => { if (pttMode && micActive) stopMic(true); });
 }
 
 function playPcm16(ab) {
@@ -423,6 +449,10 @@ class NetworkModeServer:
         self._client_ws: Optional[web.WebSocketResponse] = None
         self._pcm_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=100)
 
+    @property
+    def has_client(self) -> bool:
+        return self._client_ws is not None and not self._client_ws.closed
+
     async def start(self) -> tuple[str, str, str]:
         if self.enabled:
             return self.lan_url, self.local_url, self.pin
@@ -434,6 +464,8 @@ class NetworkModeServer:
 
         app = web.Application()
         app.router.add_get("/", self._handle_index)
+        app.router.add_get("/manifest.webmanifest", self._handle_manifest)
+        app.router.add_get("/icon.png", self._handle_icon)
         app.router.add_get("/ws", self._handle_ws)
 
         self._runner = web.AppRunner(app)
@@ -465,6 +497,24 @@ class NetworkModeServer:
 
     async def _handle_index(self, _request: web.Request) -> web.Response:
         return web.Response(text=HTML_PAGE, content_type="text/html")
+
+    async def _handle_manifest(self, _request: web.Request) -> web.Response:
+        manifest = {
+            "name": "Zhilly Ağ Modu",
+            "short_name": "Zhilly",
+            "start_url": "/",
+            "display": "standalone",
+            "background_color": "#18181b",
+            "theme_color": "#18181b",
+            "icons": [{"src": "/icon.png", "sizes": "256x256", "type": "image/png", "purpose": "any maskable"}],
+        }
+        return web.json_response(manifest, content_type="application/manifest+json")
+
+    async def _handle_icon(self, _request: web.Request) -> web.Response:
+        icon_path = Path(__file__).resolve().parents[1] / "assets" / "zhilly-icon.png"
+        if icon_path.is_file():
+            return web.Response(body=icon_path.read_bytes(), content_type="image/png")
+        return web.Response(status=404)
 
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         pin = request.query.get("pin", "").strip()

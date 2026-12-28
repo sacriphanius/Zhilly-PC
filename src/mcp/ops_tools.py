@@ -175,51 +175,6 @@ def register_ops_tools(
         except Exception as exc:
             return f"Seri port hatası ({target}): {exc}"
 
-    async def sdr_scan(action: str = "info", start_mhz: int = 433, end_mhz: int = 435) -> str:
-        if action == "info":
-            lines = []
-            if shutil.which("hackrf_info"):
-                _, out = await _run_exec("hackrf_info", timeout=5.0)
-                lines.append(f"[HackRF]\n{out[:600]}")
-            if shutil.which("rtl_test"):
-                _, out = await _run_exec("rtl_test", "-t", timeout=4.0)
-                lines.append(f"[RTL-SDR]\n{out[:400]}")
-            if not lines:
-                return "HackRF/RTL-SDR araçları kurulu değil (hackrf / rtl-sdr paketleri)."
-            return "\n\n".join(lines)
-
-        if action == "sweep":
-            if not shutil.which("hackrf_sweep"):
-                return "Hata: 'hackrf_sweep' bulunamadı (sudo apt install hackrf)."
-            lo = max(1, min(6000, int(start_mhz)))
-            hi = max(lo + 1, min(6000, int(end_mhz)))
-            if hi - lo > 100:
-                hi = lo + 100
-            rc, out = await _run_exec(
-                "hackrf_sweep", "-f", f"{lo}:{hi}", "-N", "2", "-w", "500000",
-                timeout=12.0,
-            )
-            if rc != 0:
-                return f"hackrf_sweep hatası: {out[:400]}"
-            peaks: list[tuple[float, float]] = []
-            for line in out.splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if len(parts) >= 7:
-                    try:
-                        f_hz = float(parts[2])
-                        db_vals = [float(x) for x in parts[6:] if x]
-                        if db_vals:
-                            peaks.append((max(db_vals), f_hz / 1e6))
-                    except ValueError:
-                        continue
-            if not peaks:
-                return f"{lo}-{hi} MHz tarandı ancak geçerli spektrum satırı okunamadı."
-            peaks.sort(reverse=True)
-            top = "\n".join(f"- {freq:.2f} MHz: {pwr:.1f} dB" for pwr, freq in peaks[:5])
-            return f"Pasif RF Spektrum Özeti ({lo}-{hi} MHz):\n{top}"
-
-        return f"Bilinmeyen sdr_scan eylemi: {action}"
-
     async def docker_ops(action: str = "ps", container: str = "", tail: int = 40) -> str:
         if not shutil.which("docker"):
             return "Hata: 'docker' kurulu değil."
@@ -311,20 +266,6 @@ def register_ops_tools(
             "required": ["action"],
         },
         serial_bridge,
-    )
-    registry.register(
-        "sdr_scan",
-        "Bağlı HackRF/RTL-SDR cihaz bilgisini okur (info) veya belirtilen MHz aralığında pasif RF spektrum taraması yapar (sweep).",
-        {
-            "type": "object",
-            "properties": {
-                "action": {"type": "string", "enum": ["info", "sweep"]},
-                "start_mhz": {"type": "integer"},
-                "end_mhz": {"type": "integer"},
-            },
-            "required": ["action"],
-        },
-        sdr_scan,
     )
     registry.register(
         "docker_ops",
