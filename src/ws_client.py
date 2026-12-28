@@ -25,6 +25,7 @@ from mcp.memory_tools import register_memory_tools
 from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.ops_tools import register_ops_tools
+from mcp.wellbeing_tools import register_wellbeing_tools
 from mcp.registry import McpRegistry
 from mcp.security_tools import register_security_tools
 from mcp.system_tools import register_system_tools
@@ -919,6 +920,11 @@ async def run_voice_session(
         guard,
         on_toast=lambda title, body: eyes.show_toast(title, body),
         on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
+    )
+    register_wellbeing_tools(
+        mcp_registry,
+        on_breath=lambda phase, prog: eyes.set_breathing(phase, prog),
+        on_toast=lambda title, body: eyes.show_toast(title, body),
     )
 
     def _mcp_set_emotion(emotion: str) -> str:

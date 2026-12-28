@@ -158,6 +158,8 @@ class CyberVisorWidget(QWidget):
         self._focus_rem: int = 0
         self._focus_total: int = 0
         self._net_mode: bool = False
+        self._breath_phase: str = ""
+        self._breath_prog: float = 0.0
         self._transfer_pct: int | None = None
         self._transfer_label: str = ""
         self._transfer_until: float = 0.0
@@ -329,6 +331,16 @@ class CyberVisorWidget(QWidget):
                     self._net_mode = True
                 elif cmd == "net_mode:off":
                     self._net_mode = False
+                elif cmd == "breath_clear":
+                    self._breath_phase = ""
+                    self._breath_prog = 0.0
+                elif cmd.startswith("breath:"):
+                    parts = cmd.split(":", 2)
+                    self._breath_phase = parts[1].strip().lower() if len(parts) > 1 else ""
+                    try:
+                        self._breath_prog = max(0.0, min(1.0, float(parts[2])))
+                    except (IndexError, ValueError):
+                        self._breath_prog = 0.0
                 elif cmd.startswith("toast:"):
                     try:
                         payload = json.loads(cmd.split(":", 1)[1])
@@ -811,6 +823,10 @@ class CyberVisorWidget(QWidget):
             p.drawText(QRectF(8, 8, w - 16, 18), Qt.AlignCenter, header)
             return
 
+        if self._breath_phase:
+            self._paint_breathing(p, w, h, cy, QColor(THEME_COLORS.get(self._theme, "#00f0ff")))
+            return
+
         if self._net_mode:
             self._paint_net_mode(p, t, w, h, cy, QColor(THEME_COLORS.get(self._theme, "#00f0ff")))
             return
@@ -851,6 +867,28 @@ class CyberVisorWidget(QWidget):
 
         else:
             self._paint_speaking_theme(p, t, w, h, cy, neon, glow)
+
+    def _paint_breathing(self, p: QPainter, w: int, h: int, cy: float, neon: QColor) -> None:
+        glow = QColor(neon)
+        glow.setAlpha(70)
+        if self._breath_phase == "inhale":
+            r = 6.0 + 16.0 * self._breath_prog
+            lbl = tr("NEFES AL", "INHALE")
+        elif self._breath_phase == "exhale":
+            r = 22.0 - 16.0 * self._breath_prog
+            lbl = tr("NEFES VER", "EXHALE")
+        else:
+            r = 22.0
+            lbl = tr("TUT", "HOLD")
+        cx = w * 0.30
+        p.setPen(Qt.NoPen)
+        p.setBrush(glow)
+        p.drawEllipse(QRectF(cx - r - 3, cy - r - 3, (r + 3) * 2, (r + 3) * 2))
+        p.setBrush(neon)
+        p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
+        p.setPen(QColor("#e2e8f0"))
+        p.setFont(QFont("Sans", 9, QFont.Bold))
+        p.drawText(QRectF(w * 0.50, 8, w * 0.45, h - 16), Qt.AlignCenter, lbl)
 
     def _paint_net_mode(self, p: QPainter, t: float, w: int, h: int, cy: float, neon: QColor) -> None:
         glow = QColor(neon)

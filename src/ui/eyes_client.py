@@ -177,6 +177,12 @@ class EyesProcess:
     def set_net_mode(self, enabled: bool) -> None:
         self._send_cmd("net_mode:on" if enabled else "net_mode:off")
 
+    def set_breathing(self, phase: str, progress: float = 0.0) -> None:
+        if not phase or phase == "clear":
+            self._send_cmd("breath_clear")
+        else:
+            self._send_cmd(f"breath:{phase}:{progress:.2f}")
+
     async def set_theme(self, theme: str, from_ui: bool = False) -> bool:
         t_key = theme.strip().lower()
         if t_key not in VALID_THEMES:

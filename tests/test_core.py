@@ -475,6 +475,56 @@ class TestCore(unittest.TestCase):
         self.assertIn("Geçersiz", r_serial["result"]["content"][0]["text"])
         self.assertGreaterEqual(len(toasts), 2)
 
+    def test_wellbeing_tools_journal_grounding_and_crisis(self):
+        from mcp import wellbeing_tools
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_journal = Path(tmp) / "journal.jsonl"
+            orig_journal = wellbeing_tools.JOURNAL_FILE
+            wellbeing_tools.JOURNAL_FILE = fake_journal
+            try:
+                reg = McpRegistry()
+                breaths = []
+                wellbeing_tools.register_wellbeing_tools(reg, on_breath=lambda p, pr: breaths.append((p, pr)))
+
+                async def _run():
+                    r_log = await reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "mood_journal",
+                                "arguments": {
+                                    "action": "log",
+                                    "trigger": "Toplantı eleştirisi",
+                                    "thought": "Yetersizim",
+                                    "emotion": "Kaygı",
+                                    "intensity": 70,
+                                    "schema_or_mode": "Yetersizlik",
+                                },
+                            },
+                        }
+                    )
+                    r_sum = await reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "mood_journal", "arguments": {"action": "summary"}}}
+                    )
+                    r_g = await reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "grounding_mode", "arguments": {"action": "grounding_54321"}}}
+                    )
+                    r_crisis = await reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "wellbeing_research", "arguments": {"query": "intihar düşüncesi"}}}
+                    )
+                    return r_log, r_sum, r_g, r_crisis
+
+                r_log, r_sum, r_g, r_crisis = asyncio.run(_run())
+                self.assertIn("kaydedildi", r_log["result"]["content"][0]["text"])
+                self.assertIn("Yetersizlik", r_sum["result"]["content"][0]["text"])
+                self.assertIn("5-4-3-2-1", r_g["result"]["content"][0]["text"])
+                self.assertIn("112", r_crisis["result"]["content"][0]["text"])
+            finally:
+                wellbeing_tools.JOURNAL_FILE = orig_journal
+
 
 if __name__ == "__main__":
     unittest.main()
