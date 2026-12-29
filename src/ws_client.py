@@ -28,7 +28,7 @@ from mcp.notes_tools import register_notes_tools
 from mcp.ops_tools import register_ops_tools
 from mcp.hackrf_tools import register_hackrf_tools
 from mcp.wellbeing_tools import register_wellbeing_tools
-from mcp.registry import McpRegistry
+from mcp.registry import McpRegistry, TOOL_PROFILES
 from mcp.security_tools import register_security_tools
 from mcp.system_tools import register_system_tools
 from mcp.video_tools import register_video_tools
@@ -83,6 +83,7 @@ async def run_voice_session(
     wake_word: bool = False,
     eye_theme: str = "cyber",
     idle_sound: bool = True,
+    tool_profile: str = "all",
 ) -> None:
     if not identity.websocket_url:
         raise ValueError("websocket_url boş; önce OTA adımını tamamlayın.")
@@ -111,17 +112,50 @@ async def run_voice_session(
         await proc.wait()
 
     jobs = JobManager(on_complete=_on_job_complete)
-    mcp_registry = McpRegistry()
-    register_system_tools(mcp_registry, guard, jobs, sm)
-    register_video_tools(mcp_registry, guard, jobs)
-    register_desktop_tools(mcp_registry, jobs)
-    register_game_tools(mcp_registry)
-    register_krita_tools(mcp_registry, guard)
-    register_memory_tools(mcp_registry)
-    register_notes_tools(mcp_registry)
-    register_security_tools(mcp_registry, guard)
-    cleanup_recording = register_vision_tools(mcp_registry, guard)
-    register_web_tools(mcp_registry)
+    mcp_registry = McpRegistry(profile=tool_profile)
+
+    def _set_tool_profile(profile: str = "") -> str:
+        if not profile.strip():
+            avail = ", ".join(TOOL_PROFILES.keys())
+            count = len(mcp_registry.list_tools_for_profile())
+            return f"Aktif araç profili: {mcp_registry.profile} ({count} araç). Seçenekler: {avail}"
+        chosen = mcp_registry.set_profile(profile)
+        count = len(mcp_registry.list_tools_for_profile())
+        return f"Araç profili '{chosen}' olarak güncellendi ({count} araç aktif). Yeni bağlantı/liste isteğinde geçerli olur."
+
+    mcp_registry.register(
+        "set_tool_profile",
+        "Aktif MCP araç profilini sorgular veya değiştirir (all, daily, security, media, game, minimal).",
+        {
+            "type": "object",
+            "properties": {
+                "profile": {"type": "string", "enum": list(TOOL_PROFILES.keys())},
+            },
+        },
+        _set_tool_profile,
+        category="core",
+    )
+
+    with mcp_registry.category("system"):
+        register_system_tools(mcp_registry, guard, jobs, sm)
+    with mcp_registry.category("video"):
+        register_video_tools(mcp_registry, guard, jobs)
+    with mcp_registry.category("desktop"):
+        register_desktop_tools(mcp_registry, jobs)
+    with mcp_registry.category("game"):
+        register_game_tools(mcp_registry)
+    with mcp_registry.category("krita"):
+        register_krita_tools(mcp_registry, guard)
+    with mcp_registry.category("memory"):
+        register_memory_tools(mcp_registry)
+    with mcp_registry.category("notes"):
+        register_notes_tools(mcp_registry)
+    with mcp_registry.category("security"):
+        register_security_tools(mcp_registry, guard)
+    with mcp_registry.category("vision"):
+        cleanup_recording = register_vision_tools(mcp_registry, guard)
+    with mcp_registry.category("web"):
+        register_web_tools(mcp_registry)
 
     node_config = NodeConfig.load_or_create()
     wake_detector = (
@@ -161,8 +195,10 @@ async def run_voice_session(
         on_tool=_on_mesh_tool,
         resolve_path=guard.check_path,
     )
-    register_mesh_tools(mcp_registry, mesh, guard, on_wake_words_changed=_on_wake_words_changed)
-    register_lan_security_tools(mcp_registry, mesh=mesh)
+    with mcp_registry.category("mesh"):
+        register_mesh_tools(mcp_registry, mesh, guard, on_wake_words_changed=_on_wake_words_changed)
+    with mcp_registry.category("lan_security"):
+        register_lan_security_tools(mcp_registry, mesh=mesh)
     was_standby = {"v": True}
     enter_queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -851,22 +887,25 @@ async def run_voice_session(
     )
     quiet_hud.set_theme(eyes._theme)
     mesh._on_transfer_progress = lambda pct, lbl: eyes.set_transfer_progress(pct, lbl)
-    register_ops_tools(
-        mcp_registry,
-        guard,
-        on_toast=lambda title, body: eyes.show_toast(title, body),
-        on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
-    )
-    register_hackrf_tools(
-        mcp_registry,
-        guard,
-        on_toast=lambda title, body: eyes.show_toast(title, body),
-    )
-    register_wellbeing_tools(
-        mcp_registry,
-        on_breath=lambda phase, prog: eyes.set_breathing(phase, prog),
-        on_toast=lambda title, body: eyes.show_toast(title, body),
-    )
+    with mcp_registry.category("ops"):
+        register_ops_tools(
+            mcp_registry,
+            guard,
+            on_toast=lambda title, body: eyes.show_toast(title, body),
+            on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
+        )
+    with mcp_registry.category("hackrf"):
+        register_hackrf_tools(
+            mcp_registry,
+            guard,
+            on_toast=lambda title, body: eyes.show_toast(title, body),
+        )
+    with mcp_registry.category("wellbeing"):
+        register_wellbeing_tools(
+            mcp_registry,
+            on_breath=lambda phase, prog: eyes.set_breathing(phase, prog),
+            on_toast=lambda title, body: eyes.show_toast(title, body),
+        )
 
     def _mcp_set_emotion(emotion: str) -> str:
         eyes.set_emotion(emotion)

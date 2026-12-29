@@ -4,6 +4,7 @@ import logging
 
 from doctor import run_doctor
 from identity import DeviceIdentity
+from mcp.registry import TOOL_PROFILES
 from ota_auth import check_ota_and_activate
 from ws_client import run_voice_session
 
@@ -18,6 +19,7 @@ async def run(
     wake_word: bool = False,
     eye_theme: str = "cyber",
     idle_sound: bool = True,
+    tool_profile: str = "all",
 ) -> None:
     identity = DeviceIdentity.load_or_create()
     logging.info(
@@ -32,6 +34,7 @@ async def run(
         wake_word=wake_word,
         eye_theme=eye_theme,
         idle_sound=idle_sound,
+        tool_profile=tool_profile,
     )
 
 
@@ -58,6 +61,13 @@ if __name__ == "__main__":
             help="STANDBY'da 10 dakikada bir çıkan boşta robot seslerini kapat",
         )
         parser.add_argument(
+            "-p",
+            "--profile",
+            choices=list(TOOL_PROFILES.keys()),
+            default="all",
+            help="Yüklenecek MCP araç profili (varsayılan: all)",
+        )
+        parser.add_argument(
             "--doctor",
             action="store_true",
             help="Sistem, ses, görsel arayüz ve bağımlılık kontrollerini çalıştır",
@@ -71,6 +81,7 @@ if __name__ == "__main__":
                 wake_word=args.wake,
                 eye_theme=args.theme,
                 idle_sound=not args.quiet_idle,
+                tool_profile=args.profile,
             )
         )
     except KeyboardInterrupt:

@@ -565,6 +565,126 @@ class TestCore(unittest.TestCase):
             finally:
                 hackrf_tools.RF_BASELINE_DIR = orig_dir
 
+    def test_capture_camera_rtsp_and_missing_device(self):
+        from unittest.mock import AsyncMock, patch
+        from mcp.vision_tools import register_vision_tools
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            (fake_home / "Desktop").mkdir()
+            reg = McpRegistry()
+            guard = SecurityGuard()
+            register_vision_tools(reg, guard)
+
+            async def fake_exec(*args, **kwargs):
+                out_jpg = Path(args[-1])
+                out_jpg.write_bytes(b"\xff\xd8\xff\xe0FAKEJPG")
+                return 0, b""
+
+            async def _run():
+                r_missing = await reg.handle_message(
+                    {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "capture_camera", "arguments": {"source": "/dev/video99"}}}
+                )
+                with patch("pathlib.Path.home", return_value=fake_home), patch(
+                    "shutil.which", return_value="/usr/bin/ffmpeg"
+                ), patch("mcp.vision_tools._run_exec", new=AsyncMock(side_effect=fake_exec)):
+                    r_rtsp = await reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "tools/call",
+                            "params": {"name": "capture_camera", "arguments": {"source": "rtsp://192.168.1.50:554/stream1", "filename": "ipcam_test"}},
+                        }
+                    )
+                return r_missing, r_rtsp
+
+            r_missing, r_rtsp = asyncio.run(_run())
+            self.assertIn("bulunamadı", r_missing["result"]["content"][0]["text"])
+            self.assertIn("ipcam_test.jpg", r_rtsp["result"]["content"][0]["text"])
+            self.assertTrue((fake_home / "Desktop" / "ipcam_test.jpg").is_file())
+
+    def test_read_image_ocr_on_photo(self):
+        from unittest.mock import patch
+        from PIL import Image, ImageDraw, ImageFont
+        from mcp.vision_tools import register_vision_tools
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_p = Path(tmp) / "note.png"
+            im = Image.new("RGB", (480, 140), (245, 245, 245))
+            d = ImageDraw.Draw(im)
+            d.text((30, 50), "ZHILLY TEST 2026", fill=(15, 15, 15), font=ImageFont.load_default())
+            im.save(img_p)
+
+            reg = McpRegistry()
+            guard = SecurityGuard()
+            register_vision_tools(reg, guard)
+
+            with patch.object(guard, "check_path", return_value=img_p):
+                res = asyncio.run(
+                    reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_image_ocr", "arguments": {"path": str(img_p)}}}
+                    )
+                )
+            txt = res["result"]["content"][0]["text"]
+            self.assertIn("2026", txt)
+
+    def test_mcp_timeout_arg_filter_and_profiles(self) -> None:
+        reg = McpRegistry(default_timeout=1.0, profile="daily")
+
+        async def slow_tool(msg: str = "ok") -> str:
+            await asyncio.sleep(0.5)
+            return msg
+
+        def fast_tool(x: int = 1) -> str:
+            return f"val={x}"
+
+        reg.register("core_ping", "ping", {"type": "object", "properties": {}}, lambda: "pong", category="core")
+        with reg.category("vision"):
+            reg.register("slow_ocr", "slow", {"type": "object", "properties": {}}, slow_tool, timeout_seconds=0.05)
+        with reg.category("hackrf"):
+            reg.register("rf_scan", "rf", {"type": "object", "properties": {}}, fast_tool)
+
+        # Daily profile hides hackrf, keeps core and vision
+        listed = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+        names = [t["name"] for t in listed["result"]["tools"]]
+        self.assertIn("core_ping", names)
+        self.assertIn("slow_ocr", names)
+        self.assertNotIn("rf_scan", names)
+
+        # Switching to security reveals hackrf
+        reg.set_profile("security")
+        listed_sec = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+        names_sec = [t["name"] for t in listed_sec["result"]["tools"]]
+        self.assertIn("rf_scan", names_sec)
+
+        # Unknown kwargs are filtered cleanly
+        res_extra = asyncio.run(
+            reg.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tools/call",
+                    "params": {"name": "rf_scan", "arguments": {"x": 7, "unexpected_param": "ignored"}},
+                }
+            )
+        )
+        self.assertFalse(res_extra["result"]["isError"])
+        self.assertEqual(res_extra["result"]["content"][0]["text"], "val=7")
+
+        # Slow tool triggers timeout error cleanly
+        res_timeout = asyncio.run(
+            reg.handle_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {"name": "slow_ocr", "arguments": {}},
+                }
+            )
+        )
+        self.assertTrue(res_timeout["result"]["isError"])
+        self.assertIn("zaman aşımı", res_timeout["result"]["content"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

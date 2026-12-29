@@ -75,6 +75,99 @@ async def _ocr_words(img_path: Path) -> list[dict]:
     return words
 
 
+def _otsu_threshold(gray_img) -> int:
+    """Compute an Otsu binarization threshold from a grayscale PIL image."""
+    hist = gray_img.histogram()
+    total = sum(hist)
+    if total <= 0:
+        return 128
+    sum_total = sum(i * hist[i] for i in range(256))
+    sum_bg = 0.0
+    weight_bg = 0
+    best_var = -1.0
+    best_thresh = 128
+    for t in range(256):
+        weight_bg += hist[t]
+        if weight_bg == 0:
+            continue
+        weight_fg = total - weight_bg
+        if weight_fg == 0:
+            break
+        sum_bg += t * hist[t]
+        mean_bg = sum_bg / weight_bg
+        mean_fg = (sum_total - sum_bg) / weight_fg
+        between_var = weight_bg * weight_fg * (mean_bg - mean_fg) ** 2
+        if between_var > best_var:
+            best_var = between_var
+            best_thresh = t
+    return best_thresh
+
+
+def _score_ocr_text(txt: str) -> tuple[int, int]:
+    """Score OCR output by (valid_word_count, alphanumeric_char_count)."""
+    words = [w for w in txt.split() if sum(1 for c in w if c.isalnum()) >= 2]
+    alnum = sum(1 for c in txt if c.isalnum())
+    return (len(words), alnum)
+
+
+async def _ocr_photo_text(img_path: Path) -> str:
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+    if not shutil.which("tesseract"):
+        return ""
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tp = Path(tmp_dir)
+        img = Image.open(img_path)
+        img = ImageOps.exif_transpose(img).convert("L")
+        if img.width < 1800:
+            scale = min(2.5, 1800.0 / max(1, img.width))
+            img = img.resize((int(img.width * scale), int(img.height * scale)), Image.LANCZOS)
+
+        gray_p = tp / "gray.png"
+        ImageOps.autocontrast(img, cutoff=0.5).save(gray_p)
+
+        sharp = ImageOps.autocontrast(img, cutoff=1)
+        sharp = ImageEnhance.Contrast(sharp).enhance(1.6)
+        sharp = sharp.filter(ImageFilter.UnsharpMask(radius=1.5, percent=150, threshold=3))
+        sharp_p = tp / "sharp.png"
+        sharp.save(sharp_p)
+
+        thresh = _otsu_threshold(img)
+        bin_img = img.point(lambda p, t=thresh: 255 if p > t else 0)
+        bin_p = tp / "bin.png"
+        bin_img.save(bin_p)
+
+        inv_p = tp / "inv.png"
+        ImageOps.invert(sharp).save(inv_p)
+
+        best = ""
+        best_score = (0, 0)
+        for cand_p, psms in (
+            (gray_p, ("3", "11")),
+            (sharp_p, ("6", "11")),
+            (bin_p, ("6", "11")),
+            (inv_p, ("6", "11")),
+        ):
+            for psm in psms:
+                rc, out = await _run_exec(
+                    "tesseract", str(cand_p), "stdout", "-l", "tur+eng", "--psm", psm,
+                )
+                if rc != 0 or not out:
+                    rc, out = await _run_exec(
+                        "tesseract", str(cand_p), "stdout", "--psm", psm,
+                    )
+                if rc == 0 and out:
+                    txt = out.decode("utf-8", errors="replace").strip()
+                    sc = _score_ocr_text(txt)
+                    if sc > best_score:
+                        best_score = sc
+                        best = txt
+            if best_score[0] >= 6 and best_score[1] >= 40:
+                break
+        return best
+
+
 def _extract_edge_strokes(img_path: Path, max_dim: int = 160) -> tuple[list[list[tuple[int, int]]], int, int]:
     from PIL import Image, ImageFilter
 
@@ -170,25 +263,84 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
             return f"Aktif pencere: {win_title}\n\nEkrandaki yazılar:\n{text}"
         return f"Ekrandaki yazılar:\n{text}"
 
-    async def capture_camera(device: str = "/dev/video0") -> str:
-        if not Path(device).exists():
-            return f"Hata: Kamera aygıtı bulunamadı: {device}"
+    async def list_cameras() -> str:
+        import glob
+
+        devs = sorted(glob.glob("/dev/video*"))
+        if shutil.which("v4l2-ctl"):
+            rc, out = await _run_exec("v4l2-ctl", "--list-devices")
+            if rc == 0 and out.strip():
+                return out.decode("utf-8", errors="replace").strip()
+        if not devs:
+            return "Bağlı USB kamera (/dev/video*) bulunamadı."
+        return "Bulunan kamera aygıtları:\n" + "\n".join(f"- {d}" for d in devs)
+
+    async def capture_camera(
+        source: str = "/dev/video0",
+        device: str = "",
+        save_to_desktop: bool = True,
+        ocr: bool = False,
+        filename: str = "",
+        delay_seconds: float = 2.0,
+    ) -> str:
         if not shutil.which("ffmpeg"):
             return "Hata: Kamera yakalama için 'ffmpeg' bulunamadı."
+        src = (device or source or "/dev/video0").strip()
+        is_stream = src.startswith(("rtsp://", "http://", "https://"))
+        if not is_stream:
+            if not src.startswith("/dev/video") or not Path(src).exists():
+                return f"Hata: Kamera aygıtı bulunamadı: {src}"
 
-        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
+        delay = max(0.0, min(15.0, float(delay_seconds)))
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+        desk = Path.home() / ("Masaüstü" if (Path.home() / "Masaüstü").exists() else "Desktop")
+        if save_to_desktop:
+            desk.mkdir(parents=True, exist_ok=True)
+            clean_name = "".join(c for c in filename.strip() if c.isalnum() or c in ("-", "_"))
+            fname = f"{clean_name or ('zhilly_cam_' + time.strftime('%Y%m%d_%H%M%S'))}.jpg"
+            out_path = desk / fname
+            cleanup = False
+        else:
+            tmp = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+            tmp.close()
             out_path = Path(tmp.name)
+            cleanup = True
+
         try:
-            rc, _ = await _run_exec(
-                "ffmpeg", "-y", "-f", "v4l2", "-i", device,
-                "-frames:v", "1", "-vf", "scale='min(1280,iw)':-1", str(out_path),
-            )
+            cmd = ["ffmpeg", "-y"]
+            if is_stream:
+                if src.startswith("rtsp://"):
+                    cmd += ["-rtsp_transport", "tcp"]
+                cmd += ["-i", src, "-vf", "scale='min(1920,iw)':-1"]
+            else:
+                cmd += ["-f", "v4l2", "-i", src, "-vf", "select=gte(n\\,8),scale='min(1920,iw)':-1"]
+            cmd += ["-frames:v", "1", "-q:v", "2", str(out_path)]
+            rc, err = await _run_exec(*cmd)
             if rc != 0 or not out_path.exists():
-                return "Hata: Kameradan kare alınamadı."
-            b64 = base64.b64encode(out_path.read_bytes()).decode("ascii")
-            return f"data:image/jpeg;base64,{b64[:2000]}... (toplam {len(b64)} karakter)"
+                return f"Hata: Kameradan kare alınamadı ({err.decode('utf-8', errors='replace')[:200]})."
+
+            parts = [f"Kamera karesi yakalandı ({src}): {out_path}"]
+            if ocr:
+                if not shutil.which("tesseract"):
+                    parts.append("OCR için 'tesseract' kurulu değil.")
+                else:
+                    txt = await _ocr_photo_text(out_path)
+                    parts.append(f"Kameradaki yazı (OCR): {txt or '(yazı algılanamadı)'}")
+            return "\n".join(parts)
         finally:
-            out_path.unlink(missing_ok=True)
+            if cleanup:
+                out_path.unlink(missing_ok=True)
+
+    async def read_image_ocr(path: str) -> str:
+        if not shutil.which("tesseract"):
+            return "Hata: 'tesseract' kurulu değil (sudo apt install tesseract-ocr tesseract-ocr-tur)."
+        target = guard.check_path(path) if guard else Path(path).expanduser().resolve()
+        if not target.is_file():
+            return f"Görsel dosyası bulunamadı: {target}"
+        txt = await _ocr_photo_text(target)
+        return f"Fotoğraftaki yazı ({target.name}):\n{txt}" if txt else f"'{target.name}' üzerinde okunabilir yazı algılanamadı."
 
     async def read_screen(mode: str = "fullscreen", region: str = "full") -> str:
         if not shutil.which("tesseract"):
@@ -744,10 +896,36 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
         capture_screen,
     )
     registry.register(
+        "list_cameras",
+        "Bilgisayara bağlı harici/dahili USB kamera aygıtlarını (/dev/video*) listeler.",
+        {"type": "object", "properties": {}},
+        list_cameras,
+    )
+    registry.register(
         "capture_camera",
-        "Webcam'den tek kare fotoğraf çeker.",
-        {"type": "object", "properties": {"device": {"type": "string"}}},
+        "USB harici kameradan (/dev/video*) veya IP/RTSP kameradan (rtsp:// / http://) kare yakalar (varsayılan 2 saniye bekleyip odak/pozlama oturunca çeker), Masaüstüne JPEG olarak kaydeder ve isteğe bağlı OCR ile üzerindeki yazıyı okur.",
+        {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "device": {"type": "string"},
+                "save_to_desktop": {"type": "boolean"},
+                "ocr": {"type": "boolean"},
+                "filename": {"type": "string"},
+                "delay_seconds": {"type": "number", "description": "Fotoğrafı çekmeden önce beklenecek süre (saniye, varsayılan 2.0)."},
+            },
+        },
         capture_camera,
+    )
+    registry.register(
+        "read_image_ocr",
+        "Verilen bir fotoğraf/görsel dosyasını kontrast, keskinleştirme ve ters çevirme ön-işlemesinden geçirip üzerindeki yazıları OCR ile okur.",
+        {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+        read_image_ocr,
     )
     registry.register(
         "read_screen",
