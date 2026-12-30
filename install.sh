@@ -129,6 +129,10 @@ if python3 -m pip install --help 2>/dev/null | grep -q "break-system-packages"; 
 else
     python3 -m pip install --user -r "$REPO_DIR/requirements.txt"
 fi
+if [ -d "$REPO_DIR/krita_plugin/zhilly_bridge" ]; then
+    mkdir -p "$HOME/.local/share/krita/pykrita"
+    cp -r "$REPO_DIR/krita_plugin/zhilly_bridge.desktop" "$REPO_DIR/krita_plugin/zhilly_bridge" "$HOME/.local/share/krita/pykrita/"
+fi
 echo "Zhilly PC updated / güncellendi."
 EOF
 chmod +x "$HOME/.local/bin/zilli-update"

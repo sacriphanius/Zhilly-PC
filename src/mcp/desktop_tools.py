@@ -250,10 +250,40 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
             return await _run("loginctl lock-session")
         return f"Desteklenmeyen oturum eylemi: {action}"
 
-    async def clipboard_ops(action: str, text: str = "") -> str:
+    clip_history: list[str] = []
+
+    def _record_clip(val: str) -> None:
+        v = (val or "").strip()
+        if not v:
+            return
+        if v in clip_history:
+            clip_history.remove(v)
+        clip_history.insert(0, v)
+        del clip_history[20:]
+
+    async def _read_klipper_history(limit: int = 15) -> list[str]:
+        items: list[str] = []
+        if shutil.which("qdbus"):
+            for i in range(limit):
+                item = await _run(f"qdbus org.kde.klipper /klipper getClipboardHistoryItem {i}")
+                if not item or item.startswith("Hata:") or item.startswith("Error:"):
+                    break
+                if item not in items:
+                    items.append(item)
+        for h in clip_history:
+            if h not in items:
+                items.append(h)
+        return items[:20]
+
+    async def clipboard_ops(action: str, text: str = "", index: int = 0, query: str = "") -> str:
         if action == "get":
             out = await _run("qdbus org.kde.klipper /klipper getClipboardContents")
-            return out[:3000] if out else "(Pano boş)"
+            if (not out or out.startswith("Hata:")) and shutil.which("xclip"):
+                out = await _run("xclip -o -selection clipboard")
+            if out and not out.startswith("Hata:"):
+                _record_clip(out)
+                return out[:3000]
+            return "(Pano boş)"
         if action == "set":
             proc = await asyncio.create_subprocess_exec(
                 "qdbus",
@@ -265,7 +295,26 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
                 stderr=asyncio.subprocess.STDOUT,
             )
             await proc.communicate()
+            _record_clip(text)
             return "Metin panoya kopyalandı."
+        if action == "history":
+            items = await _read_klipper_history()
+            q = query.strip().lower()
+            if q:
+                items = [it for it in items if q in it.lower()]
+            if not items:
+                return "Pano geçmişi boş." if not q else f"Pano geçmişinde '{query}' bulunamadı."
+            lines = [f"[{i}] {it[:120].replace(chr(10), ' ')}" for i, it in enumerate(items)]
+            return "\n".join(lines)
+        if action == "get_item":
+            items = await _read_klipper_history()
+            idx = max(0, int(index))
+            if idx >= len(items):
+                return f"Geçersiz pano indeksi: {idx} (toplam {len(items)} öğe)."
+            return items[idx][:3000]
+        if action == "clear":
+            clip_history.clear()
+            return "Yerel pano geçmişi temizlendi."
         return f"Desteklenmeyen clipboard eylemi: {action}"
 
     async def notify_user(title: str, body: str = "") -> str:
@@ -435,12 +484,14 @@ def register_desktop_tools(registry: McpRegistry, jobs: JobManager | None = None
     )
     registry.register(
         "clipboard_ops",
-        "KDE Klipper panosundan metin okur veya panoya metin kopyalar.",
+        "KDE Klipper / X11 panosundan metin okur, panoya kopyalar, pano geçmişini listeler/arar (history, get_item) veya temizler.",
         {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["get", "set"]},
+                "action": {"type": "string", "enum": ["get", "set", "history", "get_item", "clear"]},
                 "text": {"type": "string"},
+                "index": {"type": "integer"},
+                "query": {"type": "string"},
             },
             "required": ["action"],
         },

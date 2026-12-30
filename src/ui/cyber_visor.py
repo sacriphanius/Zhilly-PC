@@ -13,7 +13,7 @@ if _SRC_DIR not in sys.path:
 from i18n import tr
 
 from PyQt5.QtCore import QPoint, QRectF, Qt, QTimer
-from PyQt5.QtGui import QColor, QCursor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QTextCursor
+from PyQt5.QtGui import QColor, QCursor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -83,15 +83,44 @@ class _ToastBanner(QWidget):
         self._body = ""
         self._color = "#00f0ff"
         self._until = 0.0
+        self._qr_pixmap: QPixmap | None = None
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.resize(290, 68)
 
-    def show_toast(self, title: str, body: str, color: str, anchor: QPoint, anchor_w: int, duration: float = 4.5) -> None:
+    def _build_qr_pixmap(self, data: str, size: int = 140) -> QPixmap | None:
+        if not data:
+            return None
+        try:
+            import qrcode
+
+            qr = qrcode.QRCode(border=2, box_size=4)
+            qr.add_data(data)
+            qr.make(fit=True)
+            pil_img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+            pil_img = pil_img.resize((size, size))
+            raw = pil_img.tobytes("raw", "RGB")
+            qimg = QImage(raw, size, size, size * 3, QImage.Format_RGB888).copy()
+            return QPixmap.fromImage(qimg)
+        except Exception:
+            return None
+
+    def show_toast(
+        self,
+        title: str,
+        body: str,
+        color: str,
+        anchor: QPoint,
+        anchor_w: int,
+        duration: float = 4.5,
+        qr_data: str = "",
+    ) -> None:
         self._title = title[:42]
         self._body = body[:110]
         self._color = color
         self._until = time.monotonic() + max(1.5, duration)
+        self._qr_pixmap = self._build_qr_pixmap(qr_data, size=140)
+        self.resize(290, 224 if self._qr_pixmap is not None else 68)
         screen = QApplication.primaryScreen().availableGeometry()
         tx = max(screen.left() + 8, min(anchor.x() + (anchor_w - self.width()) // 2, screen.right() - self.width() - 8))
         ty = anchor.y() - self.height() - 8
@@ -117,7 +146,11 @@ class _ToastBanner(QWidget):
         p.drawText(QRectF(10, 6, self.width() - 20, 18), Qt.AlignLeft | Qt.AlignVCenter, self._title)
         p.setPen(QColor("#e2e8f0"))
         p.setFont(QFont("Sans", 8))
-        p.drawText(QRectF(10, 24, self.width() - 20, self.height() - 30), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self._body)
+        body_h = 40 if self._qr_pixmap is not None else (self.height() - 30)
+        p.drawText(QRectF(10, 24, self.width() - 20, body_h), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self._body)
+        if self._qr_pixmap is not None:
+            qx = (self.width() - self._qr_pixmap.width()) // 2
+            p.drawPixmap(qx, 70, self._qr_pixmap)
 
 
 class _TerminalInput(QLineEdit):
@@ -351,6 +384,7 @@ class CyberVisorWidget(QWidget):
                             self.pos(),
                             self.width(),
                             float(payload.get("duration") or 4.5),
+                            str(payload.get("qr_data") or ""),
                         )
                     except Exception:
                         pass

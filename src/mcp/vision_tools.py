@@ -76,7 +76,6 @@ async def _ocr_words(img_path: Path) -> list[dict]:
 
 
 def _otsu_threshold(gray_img) -> int:
-    """Compute an Otsu binarization threshold from a grayscale PIL image."""
     hist = gray_img.histogram()
     total = sum(hist)
     if total <= 0:
@@ -104,7 +103,6 @@ def _otsu_threshold(gray_img) -> int:
 
 
 def _score_ocr_text(txt: str) -> tuple[int, int]:
-    """Score OCR output by (valid_word_count, alphanumeric_char_count)."""
     words = [w for w in txt.split() if sum(1 for c in w if c.isalnum()) >= 2]
     alnum = sum(1 for c in txt if c.isalnum())
     return (len(words), alnum)
@@ -341,6 +339,165 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
             return f"Görsel dosyası bulunamadı: {target}"
         txt = await _ocr_photo_text(target)
         return f"Fotoğraftaki yazı ({target.name}):\n{txt}" if txt else f"'{target.name}' üzerinde okunabilir yazı algılanamadı."
+
+    def _find_adb() -> str:
+        adb_bin = shutil.which("adb")
+        if adb_bin:
+            return adb_bin
+        local_adb = Path.home() / ".local" / "bin" / "adb"
+        return str(local_adb) if local_adb.is_file() else ""
+
+    async def read_phone_screen(device: str = "", save_to_desktop: bool = False) -> str:
+        adb_bin = _find_adb()
+        if not adb_bin:
+            return "Hata: 'adb' kurulu değil (Android Platform Tools / android-tools-adb gerekli)."
+        if not shutil.which("tesseract"):
+            return "Hata: Telefon ekranını okumak için 'tesseract' kurulu değil."
+
+        cmd = [adb_bin]
+        if device.strip():
+            cmd += ["-s", device.strip()]
+        cmd += ["exec-out", "screencap", "-p"]
+        rc, png_bytes = await _run_exec(*cmd)
+        if rc != 0 or not png_bytes.startswith(b"\x89PNG"):
+            return (
+                "Hata: Android telefon ekranı alınamadı. "
+                "Telefonun USB/Kablosuz ADB ile bağlı ve 'USB Hata Ayıklama' izninin onaylı olduğundan emin olun."
+            )
+
+        desk = Path.home() / ("Masaüstü" if (Path.home() / "Masaüstü").exists() else "Desktop")
+        if save_to_desktop:
+            desk.mkdir(parents=True, exist_ok=True)
+            out_path = desk / time.strftime("telefon_ekrani_%Y%m%d_%H%M%S.png")
+            cleanup = False
+        else:
+            tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False)
+            tmp.close()
+            out_path = Path(tmp.name)
+            cleanup = True
+        try:
+            out_path.write_bytes(png_bytes)
+            txt = await _ocr_photo_text(out_path)
+            prefix = f"Telefon ekranı kaydedildi: {out_path}\n\n" if save_to_desktop else ""
+            if not txt:
+                return f"{prefix}Telefon ekranında okunabilir yazı algılanamadı."
+            return f"{prefix}Telefon ekranındaki yazı:\n{txt}"
+        finally:
+            if cleanup:
+                out_path.unlink(missing_ok=True)
+
+    async def phone_control(
+        action: str,
+        device: str = "",
+        x: int = 0,
+        y: int = 0,
+        x2: int = 0,
+        y2: int = 0,
+        duration_ms: int = 250,
+        key: str = "",
+        text: str = "",
+        app_or_url: str = "",
+    ) -> str:
+        adb_bin = _find_adb()
+        if not adb_bin:
+            return "Hata: 'adb' kurulu değil."
+
+        base = [adb_bin]
+        if device.strip():
+            base += ["-s", device.strip()]
+
+        if action == "devices":
+            rc, out = await _run_exec(adb_bin, "devices", "-l")
+            txt = out.decode("utf-8", errors="replace").strip()
+            return txt or "Bağlı ADB cihazı bulunamadı."
+
+        if action == "tap":
+            rc, out = await _run_exec(*base, "shell", "input", "tap", str(int(x)), str(int(y)))
+            return f"Telefona dokunuldu: ({x}, {y})" if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "swipe":
+            dur = max(50, min(3000, int(duration_ms)))
+            rc, out = await _run_exec(*base, "shell", "input", "swipe", str(int(x)), str(int(y)), str(int(x2)), str(int(y2)), str(dur))
+            return f"Kaydırma yapıldı: ({x},{y}) -> ({x2},{y2})" if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "key":
+            keymap = {
+                "home": "KEYCODE_HOME",
+                "back": "KEYCODE_BACK",
+                "recent": "KEYCODE_APP_SWITCH",
+                "recents": "KEYCODE_APP_SWITCH",
+                "power": "KEYCODE_POWER",
+                "vol_up": "KEYCODE_VOLUME_UP",
+                "vol_down": "KEYCODE_VOLUME_DOWN",
+                "enter": "KEYCODE_ENTER",
+                "media_play_pause": "KEYCODE_MEDIA_PLAY_PAUSE",
+            }
+            kcode = keymap.get(key.strip().lower(), key.strip())
+            if not kcode:
+                return f"Hata: 'key' boş. Seçenekler: {', '.join(keymap.keys())}"
+            rc, out = await _run_exec(*base, "shell", "input", "keyevent", kcode)
+            return f"Telefon tuşu gönderildi: {kcode}" if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "type":
+            if not text:
+                return "Hata: 'text' boş."
+            escaped = text.replace("\\", "\\\\").replace(" ", "%s").replace('"', '\\"').replace("'", "\\'")
+            rc, out = await _run_exec(*base, "shell", "input", "text", escaped)
+            return "Telefona metin yazıldı." if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "open_app":
+            target = app_or_url.strip()
+            if not target:
+                return "Hata: 'app_or_url' boş."
+            pkgs = {
+                "whatsapp": "com.whatsapp",
+                "youtube": "com.google.android.youtube",
+                "chrome": "com.android.chrome",
+                "instagram": "com.instagram.android",
+                "spotify": "com.spotify.music",
+                "telegram": "org.telegram.messenger",
+                "settings": "com.android.settings",
+                "ayarlar": "com.android.settings",
+            }
+            pkg = pkgs.get(target.lower(), target)
+            rc, out = await _run_exec(*base, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
+            return f"Uygulama açıldı: {pkg}" if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "open_url":
+            url = app_or_url.strip()
+            if not url:
+                return "Hata: 'app_or_url' boş."
+            rc, out = await _run_exec(*base, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url)
+            return f"URL telefonda açıldı: {url}" if rc == 0 else f"Hata: {out.decode('utf-8', errors='replace')}"
+
+        if action == "notifications":
+            rc, out = await _run_exec(*base, "shell", "dumpsys", "notification", "--noredact")
+            if rc != 0:
+                return "Hata: Telefon bildirimleri alınamadı (ADB bağlantısını kontrol edin)."
+            raw = out.decode("utf-8", errors="replace")
+            entries: list[str] = []
+            cur_pkg = ""
+            cur_title = ""
+            for line in raw.splitlines():
+                s = line.strip()
+                if "pkg=" in s and "NotificationRecord" in s:
+                    for part in s.split():
+                        if part.startswith("pkg="):
+                            cur_pkg = part.split("=", 1)[1].rstrip(")")
+                            break
+                    cur_title = ""
+                elif s.startswith("android.title="):
+                    cur_title = s.split("=", 1)[1].strip()
+                elif s.startswith("android.text="):
+                    body = s.split("=", 1)[1].strip()
+                    if cur_title or body:
+                        entries.append(f"- [{cur_pkg or 'app'}] {cur_title}: {body}")
+                        cur_title = ""
+                    if len(entries) >= 15:
+                        break
+            return "\n".join(entries) if entries else "Telefonda okunabilir aktif bildirim bulunamadı."
+
+        return f"Desteklenmeyen phone_control eylemi: {action}"
 
     async def read_screen(mode: str = "fullscreen", region: str = "full") -> str:
         if not shutil.which("tesseract"):
@@ -926,6 +1083,39 @@ def register_vision_tools(registry: McpRegistry, guard: SecurityGuard | None = N
             "required": ["path"],
         },
         read_image_ocr,
+    )
+    registry.register(
+        "read_phone_screen",
+        "USB veya kablosuz ADB ile bağlı Android telefonun o anki ekran görüntüsünü çekip üzerindeki yazıları OCR ile okur.",
+        {
+            "type": "object",
+            "properties": {
+                "device": {"type": "string", "description": "İsteğe bağlı ADB cihaz seri numarası."},
+                "save_to_desktop": {"type": "boolean"},
+            },
+        },
+        read_phone_screen,
+    )
+    registry.register(
+        "phone_control",
+        "USB veya kablosuz ADB ile bağlı Android telefonu kontrol eder: cihaz listele (devices), dokun (tap), kaydır (swipe), tuş (key), yaz (type), uygulama/URL aç (open_app, open_url), bildirimleri oku (notifications).",
+        {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["devices", "tap", "swipe", "key", "type", "open_app", "open_url", "notifications"]},
+                "device": {"type": "string"},
+                "x": {"type": "integer"},
+                "y": {"type": "integer"},
+                "x2": {"type": "integer"},
+                "y2": {"type": "integer"},
+                "duration_ms": {"type": "integer"},
+                "key": {"type": "string"},
+                "text": {"type": "string"},
+                "app_or_url": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+        phone_control,
     )
     registry.register(
         "read_screen",

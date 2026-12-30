@@ -16,6 +16,34 @@ def _default_out(src: Path, suffix: str, ext: str | None = None) -> Path:
     return src.with_name(f"{src.stem}_{suffix}{new_ext}")
 
 
+_HALLUCINATION_RE = re.compile(
+    r"(altyaz[ıi]\s*m\.?\s*k\.?|abone\s+ol\w*|beğenmeyi\s+unutmay[ıi]n|izledi[gğ]iniz\s+i[çc]in\s+te[şs]ekk[üu]rler)",
+    re.IGNORECASE,
+)
+
+
+def _clean_srt_hallucinations(srt_path: Path) -> int:
+    if not srt_path.is_file():
+        return 0
+    raw = srt_path.read_text(encoding="utf-8", errors="replace").strip()
+    if not raw:
+        return 0
+    blocks = re.split(r"\r?\n\r?\n+", raw)
+    kept: list[str] = []
+    removed = 0
+    for blk in blocks:
+        lines = blk.splitlines()
+        if len(lines) < 3:
+            continue
+        body = " ".join(lines[2:]).strip()
+        if not body or _HALLUCINATION_RE.search(body):
+            removed += 1
+            continue
+        kept.append(f"{len(kept) + 1}\n{lines[1]}\n" + "\n".join(lines[2:]))
+    srt_path.write_text("\n\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    return removed
+
+
 def register_video_tools(
     registry: McpRegistry,
     guard: SecurityGuard,
@@ -225,18 +253,30 @@ def register_video_tools(
         cmd = f"ffmpeg -y -f concat -safe 0 -i {shlex.quote(list_path)} -c copy {shlex.quote(str(dst))}"
         return await _dispatch_ffmpeg(cmd, dst, background=True)
 
-    async def video_subtitle(input_path: str, language: str = "tr") -> str:
+    async def video_subtitle(input_path: str, language: str = "tr", model: str = "small") -> str:
         src = guard.check_path(input_path)
         if not src.is_file():
             return f"Video dosyası bulunamadı: {src}"
         if not shutil.which("whisper"):
             return "Otomatik altyazı üretimi için 'openai-whisper' kurulu değil (pip install openai-whisper)."
         out_dir = src.parent
-        cmd = (
-            f"whisper {shlex.quote(str(src))} --language {shlex.quote(language)} "
-            f"--output_format srt --output_dir {shlex.quote(str(out_dir))}"
+        srt_out = src.with_suffix(".srt")
+        mdl = model.strip() or "small"
+        src_dir = str(Path(__file__).resolve().parents[1])
+        cleaner_py = (
+            f"import sys; sys.path.insert(0, {repr(src_dir)}); "
+            "from pathlib import Path; "
+            "from mcp.video_tools import _clean_srt_hallucinations; "
+            f"_clean_srt_hallucinations(Path({repr(str(srt_out))}))"
         )
-        return await _dispatch_ffmpeg(cmd, src.with_suffix(".srt"), background=True)
+        cmd = (
+            f"whisper {shlex.quote(str(src))} --model {shlex.quote(mdl)} --language {shlex.quote(language)} "
+            "--condition_on_previous_text False --no_speech_threshold 0.65 "
+            "--logprob_threshold -0.8 --compression_ratio_threshold 2.2 "
+            f"--output_format srt --output_dir {shlex.quote(str(out_dir))} "
+            f"&& python3 -c {shlex.quote(cleaner_py)}"
+        )
+        return await _dispatch_ffmpeg(cmd, srt_out, background=True)
 
     registry.register(
         "video_edit",
@@ -302,12 +342,13 @@ def register_video_tools(
     )
     registry.register(
         "video_subtitle",
-        "Videodan otomatik zaman damgalı .srt altyazı dosyası üretir (whisper CLI gerekir).",
+        "Videodan otomatik zaman damgalı .srt altyazı dosyası üretir (halüsinasyon önleyici filtreli, whisper CLI gerekir).",
         {
             "type": "object",
             "properties": {
                 "input_path": {"type": "string"},
                 "language": {"type": "string"},
+                "model": {"type": "string", "description": "Whisper modeli: tiny, base, small, medium, large"},
             },
             "required": ["input_path"],
         },

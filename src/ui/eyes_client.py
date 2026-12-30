@@ -165,8 +165,10 @@ class EyesProcess:
     def send_quiet_reply(self, text: str) -> None:
         self._send_cmd(f"quiet_reply:{json.dumps(text, ensure_ascii=False)}")
 
-    def show_toast(self, title: str, body: str, duration: float = 4.5) -> None:
-        self._send_cmd(f"toast:{json.dumps({'title': title, 'body': body, 'duration': duration}, ensure_ascii=False)}")
+    def show_toast(self, title: str, body: str, duration: float = 4.5, qr_data: str = "") -> None:
+        self._send_cmd(
+            f"toast:{json.dumps({'title': title, 'body': body, 'duration': duration, 'qr_data': qr_data}, ensure_ascii=False)}"
+        )
 
     def set_focus_progress(self, remaining_sec: int, total_sec: int) -> None:
         if total_sec <= 0 or remaining_sec <= 0:

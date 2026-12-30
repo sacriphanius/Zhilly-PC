@@ -20,7 +20,7 @@ TOOL_PROFILES: dict[str, set[str] | None] = {
 @dataclass
 class McpTool:
     name: str
-    description: str
+    description: str | Callable[[], str]
     input_schema: Dict[str, Any]
     handler: Callable[..., Any]
     category: str = "core"
@@ -28,7 +28,6 @@ class McpTool:
 
 
 def _filter_handler_args(handler: Callable[..., Any], args: Dict[str, Any], tool_name: str) -> Dict[str, Any]:
-    """Drop unexpected keyword arguments unless the handler accepts **kwargs."""
     try:
         sig = inspect.signature(handler)
     except (ValueError, TypeError):
@@ -76,7 +75,7 @@ class McpRegistry:
     def register(
         self,
         name: str,
-        description: str,
+        description: str | Callable[[], str],
         input_schema: Dict[str, Any],
         handler: Callable[..., Any],
         category: str | None = None,
@@ -121,7 +120,7 @@ class McpRegistry:
             tools = [
                 {
                     "name": t.name,
-                    "description": t.description,
+                    "description": t.description() if callable(t.description) else t.description,
                     "inputSchema": t.input_schema,
                 }
                 for t in self.list_tools_for_profile()

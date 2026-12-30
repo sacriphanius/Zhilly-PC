@@ -23,9 +23,11 @@ from mcp.job_manager import JobManager
 from mcp.krita_tools import register_krita_tools
 from mcp.lan_security_tools import register_lan_security_tools
 from mcp.memory_tools import register_memory_tools
+from mcp.knowledge_tools import register_knowledge_tools
 from mcp.mesh_tools import register_mesh_tools
 from mcp.notes_tools import register_notes_tools
 from mcp.ops_tools import register_ops_tools
+from mcp.suite_tools import register_suite_tools
 from mcp.hackrf_tools import register_hackrf_tools
 from mcp.wellbeing_tools import register_wellbeing_tools
 from mcp.registry import McpRegistry, TOOL_PROFILES
@@ -148,6 +150,7 @@ async def run_voice_session(
         register_krita_tools(mcp_registry, guard)
     with mcp_registry.category("memory"):
         register_memory_tools(mcp_registry)
+        register_knowledge_tools(mcp_registry, guard)
     with mcp_registry.category("notes"):
         register_notes_tools(mcp_registry)
     with mcp_registry.category("security"):
@@ -846,9 +849,21 @@ async def run_voice_session(
         lan_url, local_url, pin = await net_mode.start()
         await audio.flush_playback()
         eyes.set_net_mode(True)
+        qr_url = f"{lan_url}/?pin={pin}"
         msg = f"Ağ Modu aktif! Adres: {lan_url} (yerel: {local_url}) | 4 haneli PIN: {pin}"
-        print(f"\n[AĞ MODU] {msg}\n", flush=True)
-        eyes.show_toast("Zhilly Ağ Modu", f"{lan_url}\nPIN: {pin}", duration=10.0)
+        print(f"\n[AĞ MODU] {msg}", flush=True)
+        try:
+            import qrcode
+
+            qr = qrcode.QRCode(border=1)
+            qr.add_data(qr_url)
+            qr.make(fit=True)
+            print("Telefonla okutmak için QR kod:")
+            qr.print_ascii(invert=True)
+        except Exception:
+            pass
+        print("", flush=True)
+        eyes.show_toast("Zhilly Ağ Modu", f"{lan_url}\nPIN: {pin}", duration=15.0, qr_data=qr_url)
         return msg
 
     async def _stop_net_mode() -> str:
@@ -893,6 +908,11 @@ async def run_voice_session(
             guard,
             on_toast=lambda title, body: eyes.show_toast(title, body),
             on_focus=lambda rem, total: eyes.set_focus_progress(rem, total),
+        )
+        register_suite_tools(
+            mcp_registry,
+            guard,
+            on_toast=lambda title, body, dur, qr="": eyes.show_toast(title, body, duration=dur, qr_data=qr),
         )
     with mcp_registry.category("hackrf"):
         register_hackrf_tools(

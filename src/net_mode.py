@@ -6,6 +6,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Callable, Coroutine, Optional
 
@@ -100,6 +101,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
   }
   button.primary { background: #0e7490; border-color: #00f0ff; width: 100%; }
   button.danger { border-color: #ef4444; color: #fca5a5; font-size: 12px; padding: 5px 10px; }
+  button.quick { font-size: 12px; padding: 6px 10px; border-color: #3f3f46; flex: 1; min-width: 90px; }
+  select {
+    background: #141417; color: #f4f4f5; border: 1px solid #3f3f46;
+    border-radius: 10px; padding: 8px 10px; font-size: 13px; outline: none;
+  }
+  .quick-row { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   .log {
     width: 100%;
@@ -142,6 +149,21 @@ HTML_PAGE = r"""<!DOCTYPE html>
       <button class="primary" id="micBtn" style="flex:1;" onclick="onMicClick()">Mikrofonu Başlat &amp; Konuş</button>
       <button id="pttToggle" onclick="togglePttMode()" style="font-size:12px;padding:10px 10px;">Mod: Sürekli</button>
     </div>
+    <div class="quick-row">
+      <button class="quick" onclick="sendQuick('Ekranı oku ve kısaca özetle')">Ekranı Oku</button>
+      <button class="quick" onclick="sendQuick('Sistem durumunu özetle')">Sistem</button>
+      <button class="quick" onclick="sendQuick('Medyayı duraklat veya devam ettir')">Medya</button>
+      <button class="quick" onclick="sendQuick('Yerel ağdaki cihazları kontrol et')">Ağ Tara</button>
+    </div>
+    <div class="row" style="align-items:center;">
+      <select id="uploadMode" style="flex:1;">
+        <option value="ocr">Fotoğrafı Oku (OCR)</option>
+        <option value="krita">Krita'ya Referans Ekle</option>
+        <option value="save">Sadece Masaüstüne Kaydet</option>
+      </select>
+      <input id="fileInput" type="file" accept="image/*" class="hidden" onchange="uploadPhoto(this.files[0]); this.value='';">
+      <button onclick="document.getElementById('fileInput').click()">📷 Fotoğraf</button>
+    </div>
     <div class="log" id="logBox"></div>
     <div class="row">
       <input id="txtInput" type="text" placeholder="Yazılı komut gönder..." onkeydown="if(event.key==='Enter')sendText()">
@@ -156,6 +178,11 @@ const THEME_COLORS = {
   stealth: "#cbd5e1", classic: "#00f0ff"
 };
 let ws = null;
+let activePin = "";
+let pingTimer = null;
+let reconnectTimer = null;
+let reconnectDelay = 2000;
+let manualClose = false;
 let curState = "standby";
 let curTheme = "cyber";
 let curLevel = 0.0;
@@ -186,31 +213,79 @@ function connectPin() {
     document.getElementById("loginErr").textContent = "4 haneli PIN girin.";
     return;
   }
+  activePin = pin;
+  manualClose = false;
+  reconnectDelay = 2000;
+  openWs(pin);
+}
+
+function clearTimers() {
+  if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+}
+
+function scheduleReconnect() {
+  if (manualClose || !activePin || reconnectTimer) return;
+  document.getElementById("stateBadge").textContent = "BAĞLANIYOR...";
+  const delay = reconnectDelay;
+  reconnectDelay = Math.min(10000, reconnectDelay * 1.5);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!manualClose && activePin && (!ws || ws.readyState > 1)) {
+      openWs(activePin);
+    }
+  }, delay);
+}
+
+function openWs(pin) {
+  clearTimers();
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(`${proto}//${location.host}/ws?pin=${encodeURIComponent(pin)}`);
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => {
+  const sock = new WebSocket(`${proto}//${location.host}/ws?pin=${encodeURIComponent(pin)}`);
+  ws = sock;
+  sock.binaryType = "arraybuffer";
+  sock.onopen = () => {
+    reconnectDelay = 2000;
+    const firstLogin = !document.getElementById("appCard").classList.contains("hidden");
     document.getElementById("loginCard").classList.add("hidden");
     document.getElementById("appCard").classList.remove("hidden");
-    addLog("Sistem:", "Zhilly'ye bağlanıldı. İşlemler ana bilgisayarda çalışır.", "who-bot");
-  };
-  ws.onclose = (ev) => {
-    stopMic();
-    if (ev.code === 4001) {
-      document.getElementById("loginErr").textContent = "Hatalı PIN.";
+    document.getElementById("loginErr").textContent = "";
+    if (!firstLogin) {
+      addLog("Sistem:", "Zhilly'ye bağlanıldı. İşlemler ana bilgisayarda çalışır.", "who-bot");
     } else {
+      addLog("Sistem:", "Bağlantı yeniden kuruldu.", "who-bot");
+    }
+    pingTimer = setInterval(() => {
+      if (ws && ws.readyState === 1) {
+        try { ws.send(JSON.stringify({ type: "ping" })); } catch (_) {}
+      }
+    }, 20000);
+  };
+  sock.onclose = (ev) => {
+    clearTimers();
+    stopMic(false);
+    if (ev.code === 4001 || ev.code === 4000 || manualClose) {
+      activePin = "";
       document.getElementById("loginCard").classList.remove("hidden");
       document.getElementById("appCard").classList.add("hidden");
-      document.getElementById("loginErr").textContent = "Bağlantı kapandı.";
+      document.getElementById("loginErr").textContent =
+        ev.code === 4001 ? "Hatalı PIN." : "Ağ Modu kapatıldı.";
+    } else {
+      scheduleReconnect();
     }
   };
-  ws.onmessage = (ev) => {
+  sock.onmessage = (ev) => {
     if (ev.data instanceof ArrayBuffer) {
       playPcm16(ev.data);
       return;
     }
     try {
       const m = JSON.parse(ev.data);
+      if (m.type === "pong") return;
+      if (m.type === "closed") {
+        manualClose = true;
+        clearTimers();
+        return;
+      }
       if (m.type === "state") {
         curState = m.state || "standby";
         curTheme = m.theme || "cyber";
@@ -223,6 +298,26 @@ function connectPin() {
   };
 }
 
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && activePin && !manualClose && (!ws || ws.readyState > 1)) {
+    reconnectDelay = 1000;
+    openWs(activePin);
+  }
+});
+window.addEventListener("online", () => {
+  if (activePin && !manualClose && (!ws || ws.readyState > 1)) {
+    reconnectDelay = 1000;
+    openWs(activePin);
+  }
+});
+window.addEventListener("DOMContentLoaded", () => {
+  const qp = new URLSearchParams(location.search).get("pin");
+  if (qp && qp.trim().length === 4) {
+    document.getElementById("pinInput").value = qp.trim();
+    connectPin();
+  }
+});
+
 function sendText() {
   const inp = document.getElementById("txtInput");
   const t = inp.value.trim();
@@ -232,7 +327,35 @@ function sendText() {
   ws.send(JSON.stringify({ type: "text", text: t }));
 }
 
+function sendQuick(cmd) {
+  if (!ws || ws.readyState !== 1) return;
+  addLog("Siz:", cmd, "who-you");
+  ws.send(JSON.stringify({ type: "text", text: cmd }));
+}
+
+async function uploadPhoto(file) {
+  if (!file || !activePin) return;
+  const mode = document.getElementById("uploadMode").value || "ocr";
+  addLog("Sistem:", `Fotoğraf yükleniyor (${file.name})...`, "who-you");
+  try {
+    const res = await fetch(
+      `/upload?pin=${encodeURIComponent(activePin)}&mode=${encodeURIComponent(mode)}&name=${encodeURIComponent(file.name)}`,
+      { method: "POST", body: file }
+    );
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      addLog("Hata:", data.error || "Yükleme başarısız.", "who-you");
+    } else {
+      addLog("Sistem:", `Fotoğraf kaydedildi: ${data.filename}`, "who-bot");
+    }
+  } catch (err) {
+    addLog("Hata:", String(err), "who-you");
+  }
+}
+
 function closeNetMode() {
+  manualClose = true;
+  clearTimers();
   if (ws && ws.readyState === 1) {
     ws.send(JSON.stringify({ type: "close_net_mode" }));
   }
@@ -393,11 +516,9 @@ drawEyes();
 
 def get_lan_ip() -> str:
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
 
@@ -462,11 +583,12 @@ class NetworkModeServer:
         ssl_ctx = _ensure_self_signed_cert(lan_ip)
         scheme = "https" if ssl_ctx else "http"
 
-        app = web.Application()
+        app = web.Application(client_max_size=12 * 1024 * 1024)
         app.router.add_get("/", self._handle_index)
         app.router.add_get("/manifest.webmanifest", self._handle_manifest)
         app.router.add_get("/icon.png", self._handle_icon)
         app.router.add_get("/ws", self._handle_ws)
+        app.router.add_post("/upload", self._handle_upload)
 
         self._runner = web.AppRunner(app)
         await self._runner.setup()
@@ -484,7 +606,11 @@ class NetworkModeServer:
         self.enabled = False
         if self._client_ws is not None and not self._client_ws.closed:
             try:
-                await self._client_ws.close()
+                await self._client_ws.send_json({"type": "closed"})
+            except Exception:
+                pass
+            try:
+                await self._client_ws.close(code=4000, message=b"Network mode closed")
             except Exception:
                 pass
         self._client_ws = None
@@ -516,9 +642,33 @@ class NetworkModeServer:
             return web.Response(body=icon_path.read_bytes(), content_type="image/png")
         return web.Response(status=404)
 
+    async def _handle_upload(self, request: web.Request) -> web.Response:
+        pin = request.query.get("pin", "").strip()
+        if not self.enabled or pin != self.pin:
+            return web.json_response({"ok": False, "error": "Hatalı PIN"}, status=401)
+        data = await request.read()
+        if not data:
+            return web.json_response({"ok": False, "error": "Boş dosya"}, status=400)
+        mode = request.query.get("mode", "ocr").strip().lower()
+        raw_name = request.query.get("name", "photo.jpg").strip()
+        ext = Path(raw_name).suffix.lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        desk = Path.home() / ("Masaüstü" if (Path.home() / "Masaüstü").exists() else "Desktop")
+        desk.mkdir(parents=True, exist_ok=True)
+        fname = f"zhilly_net_{time.strftime('%Y%m%d_%H%M%S')}{ext}"
+        out_path = desk / fname
+        out_path.write_bytes(data)
+
+        if mode == "ocr":
+            asyncio.create_task(self._on_text(f"Telefondan gönderilen fotoğraftaki yazıları read_image_ocr ile oku ve özetle: {out_path}"))
+        elif mode == "krita":
+            asyncio.create_task(self._on_text(f"Telefondan gönderilen fotoğrafı krita_studio add_reference ile Krita'ya ekle: {out_path}"))
+        return web.json_response({"ok": True, "filename": fname, "path": str(out_path), "mode": mode})
+
     async def _handle_ws(self, request: web.Request) -> web.WebSocketResponse:
         pin = request.query.get("pin", "").strip()
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(heartbeat=20.0)
         await ws.prepare(request)
         if not self.enabled or pin != self.pin:
             await ws.close(code=4001, message=b"Invalid PIN")
@@ -546,7 +696,9 @@ class NetworkModeServer:
                     except Exception:
                         continue
                     mtype = data.get("type")
-                    if mtype in ("wake", "mic_start"):
+                    if mtype == "ping":
+                        await ws.send_json({"type": "pong"})
+                    elif mtype in ("wake", "mic_start"):
                         await self._on_wake()
                     elif mtype == "mic_stop":
                         if self._on_mic_stop:

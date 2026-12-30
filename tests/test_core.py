@@ -644,20 +644,17 @@ class TestCore(unittest.TestCase):
         with reg.category("hackrf"):
             reg.register("rf_scan", "rf", {"type": "object", "properties": {}}, fast_tool)
 
-        # Daily profile hides hackrf, keeps core and vision
         listed = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
         names = [t["name"] for t in listed["result"]["tools"]]
         self.assertIn("core_ping", names)
         self.assertIn("slow_ocr", names)
         self.assertNotIn("rf_scan", names)
 
-        # Switching to security reveals hackrf
         reg.set_profile("security")
         listed_sec = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
         names_sec = [t["name"] for t in listed_sec["result"]["tools"]]
         self.assertIn("rf_scan", names_sec)
 
-        # Unknown kwargs are filtered cleanly
         res_extra = asyncio.run(
             reg.handle_message(
                 {
@@ -671,7 +668,6 @@ class TestCore(unittest.TestCase):
         self.assertFalse(res_extra["result"]["isError"])
         self.assertEqual(res_extra["result"]["content"][0]["text"], "val=7")
 
-        # Slow tool triggers timeout error cleanly
         res_timeout = asyncio.run(
             reg.handle_message(
                 {
@@ -684,6 +680,462 @@ class TestCore(unittest.TestCase):
         )
         self.assertTrue(res_timeout["result"]["isError"])
         self.assertIn("zaman aşımı", res_timeout["result"]["content"][0]["text"])
+
+    def test_memory_ops_dynamic_hint_and_fuzzy_recall(self) -> None:
+        from unittest.mock import patch
+        import mcp.memory_tools as mem_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_mem = Path(tmp) / "memory.json"
+            with patch.object(mem_mod, "MEMORY_PATH", tmp_mem):
+                reg = McpRegistry()
+                mem_mod.register_memory_tools(reg)
+
+                res_rem = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "memory_ops",
+                                "arguments": {"action": "remember", "key": "sunucu_ip", "value": "192.168.1.50"},
+                            },
+                        }
+                    )
+                )
+                self.assertFalse(res_rem["result"]["isError"])
+
+                listed = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+                desc = listed["result"]["tools"][0]["description"]
+                self.assertIn("sunucu_ip", desc)
+
+                res_rec = asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 3,
+                            "method": "tools/call",
+                            "params": {"name": "memory_ops", "arguments": {"action": "recall", "query": "sunucunun adresi"}},
+                        }
+                    )
+                )
+                self.assertIn("192.168.1.50", res_rec["result"]["content"][0]["text"])
+
+                asyncio.run(
+                    reg.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 4,
+                            "method": "tools/call",
+                            "params": {"name": "memory_ops", "arguments": {"action": "forget", "key": "sunucu_ip"}},
+                        }
+                    )
+                )
+                listed_after = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 5, "method": "tools/list"}))
+                self.assertNotIn("sunucu_ip", listed_after["result"]["tools"][0]["description"])
+
+    def test_network_mode_ping_pong_and_keepalive(self) -> None:
+        import aiohttp
+        from net_mode import NetworkModeServer
+
+        async def _noop(*_args) -> None:
+            return None
+
+        async def _run() -> None:
+            srv = NetworkModeServer(on_wake=_noop, on_text=_noop, on_close_requested=_noop, port=18765)
+            await srv.start()
+            try:
+                scheme = "wss" if srv.lan_url.startswith("https") else "ws"
+                url = f"{scheme}://127.0.0.1:18765/ws?pin={srv.pin}"
+                ssl_arg = False if scheme == "wss" else None
+                async with aiohttp.ClientSession() as session:
+                    async with session.ws_connect(url, ssl=ssl_arg) as ws:
+                        await ws.send_json({"type": "ping"})
+                        reply = await ws.receive_json(timeout=2.0)
+                        self.assertEqual(reply, {"type": "pong"})
+                        await srv.stop()
+                        closed_msg = await ws.receive_json(timeout=2.0)
+                        self.assertEqual(closed_msg, {"type": "closed"})
+                        self.assertFalse(srv.enabled)
+            finally:
+                await srv.stop()
+
+        asyncio.run(_run())
+
+    def test_krita_studio_draw_and_shortcut(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from PIL import Image, ImageDraw
+        from mcp.krita_tools import register_krita_tools
+
+        reg = McpRegistry()
+        guard = SecurityGuard()
+        register_krita_tools(reg, guard)
+
+        sent_payloads = []
+
+        async def fake_bridge(payload: dict) -> dict:
+            sent_payloads.append(payload)
+            return {"ok": True, "echo": payload.get("action")}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_p = Path(tmp) / "shape.png"
+            im = Image.new("L", (120, 120), 255)
+            d = ImageDraw.Draw(im)
+            d.rectangle((20, 20, 100, 100), outline=0, width=4)
+            im.save(img_p)
+
+            with patch("mcp.krita_tools._send_krita_bridge", new=AsyncMock(side_effect=fake_bridge)):
+                with patch.object(guard, "check_path", return_value=img_p):
+                    r_brush = asyncio.run(
+                        reg.handle_message(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 1,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "krita_studio",
+                                    "arguments": {"action": "set_brush", "color": "#ff0055", "size": 12, "opacity": 80},
+                                },
+                            }
+                        )
+                    )
+                    r_draw = asyncio.run(
+                        reg.handle_message(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 2,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "krita_draw",
+                                    "arguments": {
+                                        "layer_name": "Eskiz",
+                                        "shapes": [{"type": "circle", "cx": 100, "cy": 100, "r": 40, "stroke": "#00ff00"}],
+                                    },
+                                },
+                            }
+                        )
+                    )
+                    r_svg_img = asyncio.run(
+                        reg.handle_message(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 3,
+                                "method": "tools/call",
+                                "params": {
+                                    "name": "krita_studio",
+                                    "arguments": {
+                                        "action": "add_svg_from_image",
+                                        "path": str(img_p),
+                                        "stroke_color": "#0055ff",
+                                        "stroke_width": 3,
+                                    },
+                                },
+                            }
+                        )
+                    )
+                    r_sc = asyncio.run(
+                        reg.handle_message(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": 4,
+                                "method": "tools/call",
+                                "params": {"name": "krita_shortcut", "arguments": {"shortcut": "undo"}},
+                            }
+                        )
+                    )
+
+        self.assertFalse(r_brush["result"]["isError"])
+        self.assertFalse(r_draw["result"]["isError"])
+        self.assertFalse(r_svg_img["result"]["isError"])
+        self.assertIn("edit_undo", r_sc["result"]["content"][0]["text"])
+        self.assertEqual(sent_payloads[0]["action"], "set_brush")
+        self.assertEqual(sent_payloads[0]["color"], "#ff0055")
+        self.assertEqual(sent_payloads[1]["action"], "paint_strokes")
+        self.assertEqual(sent_payloads[2]["action"], "add_svg")
+        self.assertIn("#0055ff", sent_payloads[2]["svg"])
+        self.assertEqual(sent_payloads[3]["action"], "trigger")
+
+    def test_krita_workflow_palette_posterize_and_animation(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from PIL import Image, ImageDraw
+        from mcp.krita_tools import register_krita_tools
+
+        reg = McpRegistry()
+        guard = SecurityGuard()
+        register_krita_tools(reg, guard)
+
+        payloads = []
+
+        async def fake_bridge(payload: dict) -> dict:
+            payloads.append(payload)
+            return {"ok": True, "has_document": True}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            img_p = Path(tmp) / "ref.png"
+            im = Image.new("RGB", (60, 60), (220, 40, 40))
+            d = ImageDraw.Draw(im)
+            d.rectangle((0, 0, 30, 60), fill=(40, 120, 220))
+            im.save(img_p)
+
+            with patch("mcp.krita_tools._send_krita_bridge", new=AsyncMock(side_effect=fake_bridge)):
+                r_wf = asyncio.run(
+                    reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "krita_workflow", "arguments": {"preset": "sketch"}}}
+                    )
+                )
+                with patch.object(guard, "check_path", return_value=img_p):
+                    r_pal = asyncio.run(
+                        reg.handle_message(
+                            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "krita_studio", "arguments": {"action": "extract_palette", "path": str(img_p), "count": 4}}}
+                        )
+                    )
+                    r_post = asyncio.run(
+                        reg.handle_message(
+                            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "krita_studio", "arguments": {"action": "posterize_svg", "path": str(img_p), "count": 4}}}
+                        )
+                    )
+                r_anim = asyncio.run(
+                    reg.handle_message(
+                        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "krita_studio", "arguments": {"action": "animation", "command": "next_frame"}}}
+                    )
+                )
+
+        self.assertFalse(r_wf["result"]["isError"])
+        self.assertIn("sketch", r_wf["result"]["content"][0]["text"])
+        self.assertIn("palette", r_pal["result"]["content"][0]["text"])
+        self.assertFalse(r_post["result"]["isError"])
+        self.assertFalse(r_anim["result"]["isError"])
+        self.assertTrue(any(p.get("action") == "add_svg" and "<rect" in p.get("svg", "") for p in payloads))
+        self.assertTrue(any(p.get("action") == "animation" and p.get("command") == "next_frame" for p in payloads))
+
+    def test_network_upload_clipboard_history_and_knowledge_fts5(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        import aiohttp
+        from net_mode import NetworkModeServer
+        from mcp.desktop_tools import register_desktop_tools
+        import mcp.knowledge_tools as kn_mod
+
+        uploaded_prompts = []
+
+        async def _noop(*_args) -> None:
+            return None
+
+        async def _on_text(txt: str) -> None:
+            uploaded_prompts.append(txt)
+
+        async def _run_upload() -> None:
+            with tempfile.TemporaryDirectory() as tmp_home:
+                fake_home = Path(tmp_home)
+                (fake_home / "Desktop").mkdir()
+                srv = NetworkModeServer(on_wake=_noop, on_text=_on_text, on_close_requested=_noop, port=18767)
+                await srv.start()
+                try:
+                    scheme = "https" if srv.lan_url.startswith("https") else "http"
+                    url = f"{scheme}://127.0.0.1:18767/upload?pin={srv.pin}&mode=ocr&name=not.png"
+                    ssl_arg = False if scheme == "wss" or scheme == "https" else None
+                    with patch("net_mode.Path.home", return_value=fake_home):
+                        async with aiohttp.ClientSession() as session:
+                            async with session.post(url, data=b"\x89PNG\r\n\x1a\nFAKE", ssl=ssl_arg) as resp:
+                                self.assertEqual(resp.status, 200)
+                                body = await resp.json()
+                                self.assertTrue(body["ok"])
+                                self.assertTrue(Path(body["path"]).is_file())
+                    await asyncio.sleep(0.05)
+                finally:
+                    await srv.stop()
+
+        asyncio.run(_run_upload())
+        self.assertTrue(any("read_image_ocr" in p for p in uploaded_prompts))
+
+        reg = McpRegistry()
+        guard = SecurityGuard()
+        register_desktop_tools(reg)
+        with patch("mcp.desktop_tools.shutil.which", return_value=None), patch(
+            "mcp.desktop_tools._run", new=AsyncMock(return_value="ilk metin")
+        ):
+            asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "clipboard_ops", "arguments": {"action": "get"}}}))
+        with patch("mcp.desktop_tools.shutil.which", return_value=None), patch(
+            "mcp.desktop_tools._run", new=AsyncMock(return_value="ikinci metin")
+        ):
+            asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "clipboard_ops", "arguments": {"action": "get"}}}))
+            r_hist = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "clipboard_ops", "arguments": {"action": "history", "query": "ilk"}}}))
+            r_item = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "clipboard_ops", "arguments": {"action": "get_item", "index": 1}}}))
+        self.assertIn("ilk metin", r_hist["result"]["content"][0]["text"])
+        self.assertEqual(r_item["result"]["content"][0]["text"], "ilk metin")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_p = Path(tmp) / "knowledge.db"
+            docs_dir = Path(tmp) / "docs"
+            docs_dir.mkdir()
+            (docs_dir / "docker_notu.md").write_text("Docker compose up -d ile servisleri baslat", encoding="utf-8")
+            with patch.object(kn_mod, "KNOWLEDGE_DB_PATH", db_p), patch.object(guard, "check_path", return_value=docs_dir):
+                kn_mod.register_knowledge_tools(reg, guard)
+                r_idx = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "knowledge_ops", "arguments": {"action": "index_folder", "folder": str(docs_dir)}}}))
+                r_src = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "knowledge_ops", "arguments": {"action": "search", "query": "docker compose"}}}))
+                r_st = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "knowledge_ops", "arguments": {"action": "stats"}}}))
+        self.assertIn("1 dosya", r_idx["result"]["content"][0]["text"])
+        self.assertIn("docker_notu.md", r_src["result"]["content"][0]["text"])
+        self.assertIn("1 kayıt", r_st["result"]["content"][0]["text"])
+
+    def test_read_phone_screen_adb(self) -> None:
+        import io
+        from unittest.mock import AsyncMock, patch
+        from PIL import Image, ImageDraw
+        from mcp.vision_tools import register_vision_tools
+
+        im = Image.new("RGB", (480, 160), (245, 245, 245))
+        d = ImageDraw.Draw(im)
+        d.text((30, 60), "TELEFON EKRAN 2026", fill=(15, 15, 15))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        png_bytes = buf.getvalue()
+
+        reg = McpRegistry()
+        register_vision_tools(reg, guard=None)
+
+        async def fake_exec(*args: str):
+            if "adb" in args[0]:
+                return (0, png_bytes)
+            return (0, b"TELEFON EKRAN 2026")
+
+        with patch("mcp.vision_tools.shutil.which", side_effect=lambda c: f"/usr/bin/{c}"), patch(
+            "mcp.vision_tools._run_exec", new=AsyncMock(side_effect=fake_exec)
+        ):
+            res = asyncio.run(
+                reg.handle_message(
+                    {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read_phone_screen", "arguments": {}}}
+                )
+            )
+        self.assertFalse(res["result"]["isError"])
+        self.assertIn("2026", res["result"]["content"][0]["text"])
+
+    def test_phone_control_adb(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from mcp.vision_tools import register_vision_tools
+
+        reg = McpRegistry()
+        register_vision_tools(reg, guard=None)
+
+        dumpsys_sample = (
+            "NotificationRecord(0x1: pkg=com.whatsapp user=UserHandle{0})\n"
+            "  android.title=Ahmet\n"
+            "  android.text=Selam, müsait misin?\n"
+        ).encode("utf-8")
+
+        calls = []
+
+        async def fake_exec(*args: str):
+            calls.append(args)
+            if "dumpsys" in args:
+                return (0, dumpsys_sample)
+            return (0, b"")
+
+        with patch("mcp.vision_tools.shutil.which", return_value="/usr/bin/adb"), patch(
+            "mcp.vision_tools._run_exec", new=AsyncMock(side_effect=fake_exec)
+        ):
+            r_tap = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "phone_control", "arguments": {"action": "tap", "x": 300, "y": 500}}}))
+            r_app = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "phone_control", "arguments": {"action": "open_app", "app_or_url": "whatsapp"}}}))
+            r_not = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "phone_control", "arguments": {"action": "notifications"}}}))
+
+        self.assertIn("(300, 500)", r_tap["result"]["content"][0]["text"])
+        self.assertIn("com.whatsapp", r_app["result"]["content"][0]["text"])
+        self.assertIn("Ahmet", r_not["result"]["content"][0]["text"])
+        self.assertIn("Selam", r_not["result"]["content"][0]["text"])
+
+    def test_suite_qr_convert_scene_hud_and_meeting(self) -> None:
+        from unittest.mock import patch
+        from PIL import Image
+        import mcp.suite_tools as suite_mod
+
+        reg = McpRegistry()
+        guard = SecurityGuard()
+        toasts = []
+        reg.register("echo_tool", "echo", {"type": "object", "properties": {"v": {"type": "string"}}}, lambda v="": f"echo:{v}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            scenes_p = tmp_dir / "scenes.json"
+            src_png = tmp_dir / "test.png"
+            Image.new("RGB", (64, 64), (10, 120, 200)).save(src_png)
+
+            with patch.object(suite_mod, "SCENES_PATH", scenes_p), patch.object(
+                suite_mod, "_desktop_dir", return_value=tmp_dir
+            ), patch.object(guard, "check_path", side_effect=lambda p: Path(p)):
+                suite_mod.register_suite_tools(reg, guard, on_toast=lambda t, b, d, qr="": toasts.append((t, b, d, qr)))
+
+                r_qr_s = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "qr_ops", "arguments": {"action": "show", "text": "https://zhilly.local"}}}))
+                self.assertIn("Ekranda anlık QR kod", r_qr_s["result"]["content"][0]["text"])
+                self.assertEqual(toasts[-1][3], "https://zhilly.local")
+
+                r_qr_c = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "qr_ops", "arguments": {"action": "create", "text": "https://192.168.1.10:8765/?pin=4321", "filename": "net.png"}}}))
+                self.assertIn("net.png", r_qr_c["result"]["content"][0]["text"])
+                from unittest.mock import AsyncMock
+                with patch("mcp.suite_tools.shutil.which", return_value="/usr/bin/zbarimg"), patch(
+                    "mcp.suite_tools._run_proc", new=AsyncMock(return_value=(0, "https://192.168.1.10:8765/?pin=4321"))
+                ):
+                    r_qr_r = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "qr_ops", "arguments": {"action": "read", "path": str(tmp_dir / "net.png")}}}))
+                self.assertIn("pin=4321", r_qr_r["result"]["content"][0]["text"])
+
+                r_conv = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "convert_ops", "arguments": {"action": "image_convert", "input_path": str(src_png), "target_format": "webp"}}}))
+                self.assertTrue((tmp_dir / "test.webp").is_file())
+                self.assertIn("test.webp", r_conv["result"]["content"][0]["text"])
+
+                asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "custom_scene", "arguments": {"action": "save", "name": "yayin", "steps": [{"tool": "echo_tool", "args": {"v": "ok"}}]}}}))
+                r_run = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "custom_scene", "arguments": {"action": "run", "name": "yayin"}}}))
+                self.assertIn("echo:ok", r_run["result"]["content"][0]["text"])
+
+                r_hud = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "hud_overlay", "arguments": {"text": "Türkçe çeviri testi", "title": "Oyun Çeviri"}}}))
+                self.assertIn("HUD", r_hud["result"]["content"][0]["text"])
+                self.assertEqual(len(toasts), 3)
+                r_meet = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "meeting_notes", "arguments": {"action": "status"}}}))
+                self.assertIn("Aktif toplantı", r_meet["result"]["content"][0]["text"])
+
+                qr_prof_p = tmp_dir / "qr_profiles.json"
+                with patch.object(suite_mod, "QR_PROFILES_PATH", qr_prof_p):
+                    r_vc = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "qr_share", "arguments": {"kind": "vcard", "name": "Ali Yilmaz", "phone": "+905551112233", "save": True}}}))
+                    self.assertIn("BEGIN:VCARD", toasts[-1][3])
+                    self.assertIn("Ali Yilmaz", r_vc["result"]["content"][0]["text"])
+
+                    r_wf = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "qr_share", "arguments": {"kind": "wifi", "ssid": "EvWiFi", "password": "sifre123", "save": True}}}))
+                    self.assertEqual(toasts[-1][3], "WIFI:T:WPA;S:EvWiFi;P:sifre123;;")
+                    self.assertIn("EvWiFi", r_wf["result"]["content"][0]["text"])
+
+                    asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 13, "method": "tools/call", "params": {"name": "qr_share", "arguments": {"kind": "instagram", "handle": "@zhilly_ai", "save": True}}}))
+                    self.assertEqual(toasts[-1][3], "https://instagram.com/zhilly_ai")
+                    asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "qr_share", "arguments": {"kind": "instagram"}}}))
+                    self.assertEqual(toasts[-1][3], "https://instagram.com/zhilly_ai")
+
+            from mcp.video_tools import _clean_srt_hallucinations
+
+            srt_p = tmp_dir / "sub.srt"
+            srt_p.write_text(
+                "1\n00:00:00,000 --> 00:00:02,000\nAltyazı M.K.\n\n"
+                "2\n00:00:02,000 --> 00:00:05,000\nMerhaba arkadaşlar bugün kod yazıyoruz.\n\n"
+                "3\n00:00:05,000 --> 00:00:07,000\nAbone olmayı unutmayın!\n",
+                encoding="utf-8",
+            )
+            removed = _clean_srt_hallucinations(srt_p)
+            self.assertEqual(removed, 2)
+            cleaned = srt_p.read_text(encoding="utf-8")
+            self.assertNotIn("Altyazı M.K.", cleaned)
+            self.assertNotIn("Abone", cleaned)
+            self.assertIn("1\n00:00:02,000 --> 00:00:05,000\nMerhaba arkadaşlar", cleaned)
+
+            sample_rss = "<rss><channel><item><title>Linux Kernel 7.0 Duyuruldu</title></item></channel></rss>"
+
+            async def fake_fetch(url: str, timeout: float = 6.0) -> str:
+                if "wttr.in" in url:
+                    return "Açık +18°C 12km/h"
+                return sample_rss
+
+            with patch.object(suite_mod, "BRIEFING_PATH", tmp_dir / "briefing.json"), patch.object(
+                suite_mod, "_fetch_text_url", side_effect=fake_fetch
+            ):
+                r_br = asyncio.run(reg.handle_message({"jsonrpc": "2.0", "id": 15, "method": "tools/call", "params": {"name": "briefing_ops", "arguments": {"action": "briefing", "city": "Ankara"}}}))
+            br_txt = r_br["result"]["content"][0]["text"]
+            self.assertIn("Ankara: Açık +18°C", br_txt)
+            self.assertIn("Linux Kernel 7.0 Duyuruldu", br_txt)
 
 
 if __name__ == "__main__":

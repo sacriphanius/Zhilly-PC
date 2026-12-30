@@ -1,10 +1,16 @@
 import json
+import re
 import time
 from pathlib import Path
 
 from mcp.registry import McpRegistry
 
 MEMORY_PATH = Path.home() / ".config" / "xiaozhi-cardputer" / "memory.json"
+
+_BASE_DESC = (
+    "Kullanıcıyla ilgili tercihleri, alışkanlıkları, sık kullanılan klasörleri ve önemli bilgileri kalıcı olarak "
+    "kaydeder (remember), hatırlar (recall) veya siler (forget). Konu geçtiğinde ilgili kayıt varsa 'recall' ile kontrol et."
+)
 
 
 def _load_memory() -> dict[str, dict]:
@@ -25,6 +31,45 @@ def _save_memory(mem: dict[str, dict]) -> None:
     )
 
 
+def _memory_description() -> str:
+    mem = _load_memory()
+    if not mem:
+        return _BASE_DESC
+    items = sorted(
+        mem.items(),
+        key=lambda kv: str((kv[1] or {}).get("updated_at", "")),
+        reverse=True,
+    )
+    keys = [k for k, _ in items[:15]]
+    hint = ", ".join(keys)
+    if len(hint) > 260:
+        hint = hint[:257] + "..."
+    return f"{_BASE_DESC} Kayıtlı hafıza anahtarları ({len(mem)}): {hint}"
+
+
+def _tokenize(text: str) -> list[str]:
+    return [t for t in re.split(r"[\s_\-,.;:!?/]+", text.lower()) if len(t) >= 2]
+
+
+def _match_score(query: str, key: str, value: str) -> int:
+    q = query.strip().lower()
+    if not q:
+        return 1
+    hay = f"{key} {value}".lower()
+    if q in hay:
+        return 100
+    hay_tokens = _tokenize(hay)
+    score = 0
+    for qt in _tokenize(q):
+        if qt in hay:
+            score += 10
+        elif len(qt) >= 4:
+            prefix = qt[:4]
+            if any(ht.startswith(prefix) for ht in hay_tokens):
+                score += 5
+    return score
+
+
 def register_memory_tools(registry: McpRegistry) -> None:
     def memory_ops(action: str, key: str = "", value: str = "", query: str = "") -> str:
         mem = _load_memory()
@@ -39,14 +84,20 @@ def register_memory_tools(registry: McpRegistry) -> None:
         if action == "recall":
             if not mem:
                 return "Hafızada henüz kayıtlı bilgi yok."
-            q = (query or key).strip().lower()
+            q = (query or key).strip()
             if not q:
                 return json.dumps(mem, ensure_ascii=False)
-            filtered = {
-                k: v for k, v in mem.items()
-                if q in k.lower() or q in str(v.get("value", "")).lower()
-            }
-            return json.dumps(filtered, ensure_ascii=False) if filtered else f"'{q}' ile ilgili kayıt bulunamadı."
+            scored: list[tuple[int, str, dict]] = []
+            for k, v in mem.items():
+                val_str = str((v or {}).get("value", ""))
+                sc = _match_score(q, k, val_str)
+                if sc > 0:
+                    scored.append((sc, k, v))
+            if not scored:
+                return f"'{q}' ile ilgili kayıt bulunamadı."
+            scored.sort(key=lambda item: item[0], reverse=True)
+            filtered = {k: v for _, k, v in scored}
+            return json.dumps(filtered, ensure_ascii=False)
 
         if action == "forget":
             k = key.strip()
@@ -60,7 +111,7 @@ def register_memory_tools(registry: McpRegistry) -> None:
 
     registry.register(
         "memory_ops",
-        "Kullanıcıyla ilgili tercihleri, alışkanlıkları, sık kullanılan klasörleri ve önemli bilgileri kalıcı olarak kaydeder (remember), hatırlar (recall) veya siler (forget).",
+        _memory_description,
         {
             "type": "object",
             "properties": {
